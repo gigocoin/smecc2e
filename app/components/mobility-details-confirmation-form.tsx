@@ -65,6 +65,10 @@ type FormState = {
   declared: boolean;
   signature: string;
   signedAt: string;
+  focalPersonApprovedAt?: string;
+  focalPersonApprovedBy?: string;
+  coordinatorApprovedAt?: string;
+  coordinatorApprovedBy?: string;
 };
 
 const EMPTY_FORM: FormState = {
