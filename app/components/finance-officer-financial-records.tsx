@@ -11,11 +11,15 @@ import {
   formatEuros,
   formatEuroString,
   formatReportPeriod,
-  openPdfAttachment,
+  preFinancingReportAttachmentUrl,
   reportExpenseTotal,
   sortReportsByLatestDate,
   type PreFinancingReportRecord,
 } from "@/lib/pre-financing-reports";
+import {
+  FinanceAttachmentPreviewModal,
+  type FinancePreviewAttachment,
+} from "./finance-attachment-preview-modal";
 import {
   FinanceOfficerPreFinancingReportModal,
   type PreFinancingReportDraft,
@@ -136,7 +140,10 @@ export function FinanceOfficerFinancialRecords() {
   const [savingReport, setSavingReport] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [reportsError, setReportsError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] =
+    useState<FinancePreviewAttachment | null>(null);
   const tableBusy = savingReport || deleting;
 
   useEffect(() => {
@@ -195,7 +202,10 @@ export function FinanceOfficerFinancialRecords() {
 
     void (async () => {
       if (!sessionProfile?.id) {
-        if (!cancelled) setReports([]);
+        if (!cancelled) {
+          setReports([]);
+          setReportsError(null);
+        }
         return;
       }
       try {
@@ -205,12 +215,24 @@ export function FinanceOfficerFinancialRecords() {
         );
         const data = (await res.json()) as {
           reports?: PreFinancingReportRecord[];
+          error?: string;
         };
         if (!cancelled) {
-          setReports(res.ok ? (data.reports ?? []) : []);
+          if (!res.ok) {
+            setReports([]);
+            setReportsError(
+              data.error ?? "Could not load financial reports."
+            );
+            return;
+          }
+          setReports(data.reports ?? []);
+          setReportsError(null);
         }
       } catch {
-        if (!cancelled) setReports([]);
+        if (!cancelled) {
+          setReports([]);
+          setReportsError("Could not load financial reports.");
+        }
       }
     })();
 
@@ -374,7 +396,7 @@ export function FinanceOfficerFinancialRecords() {
           disabled={loading || !sessionProfile || tableBusy}
           className="shrink-0 rounded-lg bg-[#062763] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#062763]/90 disabled:opacity-50"
         >
-          Pre-Financing Report
+          Financial Report
         </button>
       </header>
 
@@ -427,6 +449,15 @@ export function FinanceOfficerFinancialRecords() {
             Click a report to expand attachments.
           </p>
 
+          {reportsError ? (
+            <p
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800"
+              role="alert"
+            >
+              {reportsError}
+            </p>
+          ) : null}
+
           {loading ? (
             <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm font-medium text-slate-600">
               Loading pre-financing reports…
@@ -464,17 +495,26 @@ export function FinanceOfficerFinancialRecords() {
                       {
                         label: "Financial report",
                         fileName: report.financialReportFileName,
-                        dataUrl: report.financialReportFileDataUrl,
+                        dataUrl: preFinancingReportAttachmentUrl(
+                          report.id,
+                          "financial-report"
+                        ),
                       },
                       {
                         label: "Ledger",
                         fileName: report.ledgerFileName,
-                        dataUrl: report.ledgerFileDataUrl,
+                        dataUrl: preFinancingReportAttachmentUrl(
+                          report.id,
+                          "ledger"
+                        ),
                       },
                       {
                         label: "Supporting document",
                         fileName: report.supportingDocumentFileName,
-                        dataUrl: report.supportingDocumentFileDataUrl,
+                        dataUrl: preFinancingReportAttachmentUrl(
+                          report.id,
+                          "supporting-document"
+                        ),
                       },
                     ];
                     return (
@@ -589,16 +629,12 @@ export function FinanceOfficerFinancialRecords() {
                                         disabled={!attachment.dataUrl}
                                         onClick={() => {
                                           if (!attachment.dataUrl) return;
-                                          const opened = openPdfAttachment(
-                                            attachment.dataUrl,
-                                            attachment.fileName ||
-                                              "document.pdf"
-                                          );
-                                          if (!opened) {
-                                            window.alert(
-                                              "Could not open this PDF. Try uploading the file again."
-                                            );
-                                          }
+                                          setPreviewAttachment({
+                                            label: attachment.label,
+                                            fileName:
+                                              attachment.fileName || "document",
+                                            dataUrl: attachment.dataUrl,
+                                          });
                                         }}
                                         className="shrink-0 rounded-lg border-2 border-[#062763]/25 px-3 py-1.5 text-xs font-semibold text-[#062763] transition hover:bg-[#062763]/5 disabled:cursor-not-allowed disabled:opacity-50"
                                       >
@@ -638,6 +674,13 @@ export function FinanceOfficerFinancialRecords() {
         onClose={closeReportModal}
         onSave={handleSaveReport}
       />
+
+      {previewAttachment ? (
+        <FinanceAttachmentPreviewModal
+          attachment={previewAttachment}
+          onClose={() => setPreviewAttachment(null)}
+        />
+      ) : null}
 
       {deletingReport ? (
         <div

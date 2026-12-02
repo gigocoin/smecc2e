@@ -7,8 +7,14 @@ import {
   type ApplicationRecord,
 } from "@/lib/application-types";
 import { downloadPhotoPublicationConsentPdf } from "@/lib/scholarship-acceptance-download";
-import { photoPublicationConsentCohortLabel } from "@/lib/photo-publication-consent-shared";
-import { formatDate, StatusBadge } from "./coordinator-shared";
+import {
+  photoPublicationConsentCohortLabel,
+  type PhotoPublicationConsentFormData,
+} from "@/lib/photo-publication-consent-shared";
+import { onboardingFormStatus } from "@/lib/scholar-form-status";
+import { ScholarFormApproveButton } from "./scholar-form-approve-controls";
+import { ScholarFormRemindButton } from "./scholar-form-remind-button";
+import { formatDate, FormStatusBadge } from "./coordinator-shared";
 import { PhotoPublicationConsentDocument } from "./photo-publication-consent-document";
 
 function scholarHost(app: ApplicationRecord): string {
@@ -95,28 +101,20 @@ export function CoordinatorPhotoPublicationConsent({
   const [downloading, setDownloading] = useState(false);
   const [pendingPdfId, setPendingPdfId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
-
-  const submitted = useMemo(
-    () =>
-      scholars.filter(
-        (app) =>
-          app.photoPublicationConsentSubmitted &&
-          app.photoPublicationConsentData
-      ),
-    [scholars]
-  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return submitted;
-    return submitted.filter((app) => {
+    if (!q) return scholars;
+    return scholars.filter((app) => {
       const haystack = [
         app.id,
         applicantDisplayName(app),
         applicantPrimaryEmail(app),
         scholarHost(app),
         scholarMobility(app),
+        onboardingFormStatus(app, "consent"),
         app.photoPublicationConsentData?.cohort,
         app.photoPublicationConsentData?.fieldProgramme,
         app.photoPublicationConsentData?.signature,
@@ -125,7 +123,7 @@ export function CoordinatorPhotoPublicationConsent({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [submitted, search]);
+  }, [scholars, search]);
 
   useEffect(() => {
     if (!pendingPdfId || !viewing || viewing.id !== pendingPdfId) return;
@@ -224,14 +222,23 @@ export function CoordinatorPhotoPublicationConsent({
           {actionError}
         </p>
       )}
+      {actionSuccess && (
+        <p
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
+          role="status"
+        >
+          {actionSuccess}
+        </p>
+      )}
 
       <div className="min-w-max rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
           <h2 className="text-base font-bold text-[#062763]">
-            Signed photo & publication consents ({filtered.length})
+            Scholars ({filtered.length})
           </h2>
           <p className="mt-1 text-xs font-semibold text-slate-700">
-            Scholars who have completed the photo & publication consent form.
+            Track photo & publication consent status and send reminders to
+            complete the form.
           </p>
         </div>
         <div>
@@ -255,12 +262,13 @@ export function CoordinatorPhotoPublicationConsent({
                   >
                     {loading
                       ? "Loading scholars…"
-                      : "No photo & publication consents have been submitted yet."}
+                      : "No scholars match your filters."}
                   </td>
                 </tr>
               ) : (
                 filtered.map((app) => {
-                  const form = app.photoPublicationConsentData!;
+                  const form = app.photoPublicationConsentData;
+                  const status = onboardingFormStatus(app, "consent");
                   return (
                     <tr key={app.id} className="hover:bg-[#062763]/5">
                       <td className="px-4 py-3">
@@ -281,26 +289,46 @@ export function CoordinatorPhotoPublicationConsent({
                         </p>
                       </td>
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {photoPublicationConsentCohortLabel(form.cohort)}
+                        {form
+                          ? photoPublicationConsentCohortLabel(form.cohort)
+                          : "—"}
                       </td>
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {form.signedAt ||
+                        {form?.signedAt ||
                           formatDate(app.photoPublicationConsentSubmittedAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <StatusBadge status={app.status} />
+                        <FormStatusBadge status={status} />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setViewing(app)}
-                            title="View form"
-                            aria-label={`View photo & publication consent for ${applicantDisplayName(app) || app.id}`}
-                            className="inline-flex rounded-lg border-2 border-[#062763]/25 p-1.5 text-[#062763] transition hover:bg-[#062763]/5"
-                          >
-                            <ViewIcon />
-                          </button>
+                          {form ? (
+                            <button
+                              type="button"
+                              onClick={() => setViewing(app)}
+                              title="View form"
+                              aria-label={`View photo & publication consent for ${applicantDisplayName(app) || app.id}`}
+                              className="inline-flex rounded-lg border-2 border-[#062763]/25 p-1.5 text-[#062763] transition hover:bg-[#062763]/5"
+                            >
+                              <ViewIcon />
+                            </button>
+                          ) : null}
+                          {status !== "approved" ? (
+                            <ScholarFormRemindButton
+                              applicationId={app.id}
+                              scholarName={applicantDisplayName(app)}
+                              kind="consent"
+                              compact
+                              onError={(message) => {
+                                setActionSuccess(null);
+                                setActionError(message);
+                              }}
+                              onSuccess={(message) => {
+                                setActionError(null);
+                                setActionSuccess(message);
+                              }}
+                            />
+                          ) : null}
                           <button
                             type="button"
                             disabled={rejectingId === app.id}
@@ -344,13 +372,44 @@ export function CoordinatorPhotoPublicationConsent({
                   {applicantDisplayName(viewing)} · {viewing.id}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewing(null)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Close
-              </button>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                {onboardingFormStatus(viewing, "consent") !== "approved" ? (
+                  <ScholarFormRemindButton
+                    applicationId={viewing.id}
+                    scholarName={applicantDisplayName(viewing)}
+                    kind="consent"
+                    onError={(message) => {
+                      setActionSuccess(null);
+                      setActionError(message);
+                    }}
+                    onSuccess={(message) => {
+                      setActionError(null);
+                      setActionSuccess(message);
+                    }}
+                  />
+                ) : null}
+                <ScholarFormApproveButton
+                  applicationId={viewing.id}
+                  kind="consent"
+                  form={viewing.photoPublicationConsentData}
+                  onApproved={(form) => {
+                    setViewing({
+                      ...viewing,
+                      photoPublicationConsentData:
+                        form as unknown as PhotoPublicationConsentFormData,
+                    });
+                    onRejected();
+                  }}
+                  onError={setActionError}
+                />
+                <button
+                  type="button"
+                  onClick={() => setViewing(null)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
             </div>
             <div
               ref={documentRef}

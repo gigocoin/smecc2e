@@ -9,6 +9,10 @@ import {
   type ApplicationStatus,
 } from "@/lib/application-types";
 import {
+  SCHOLAR_FORM_STATUS_LABELS,
+  type ScholarFormStatus,
+} from "@/lib/scholar-form-status";
+import {
   applyNomineeLetterToScholarDetails,
   buildApplicantDetailSections,
   type ApplicantDetailRow,
@@ -62,6 +66,21 @@ export function StatusBadge({ status }: { status: ApplicationStatus }) {
       className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${styles[status]}`}
     >
       {STATUS_LABELS[status]}
+    </span>
+  );
+}
+
+export function FormStatusBadge({ status }: { status: ScholarFormStatus }) {
+  const styles: Record<ScholarFormStatus, string> = {
+    pending: "bg-amber-200 text-amber-950",
+    submitted: "bg-sky-200 text-sky-950",
+    approved: "bg-emerald-200 text-emerald-950",
+  };
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${styles[status]}`}
+    >
+      {SCHOLAR_FORM_STATUS_LABELS[status]}
     </span>
   );
 }

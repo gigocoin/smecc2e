@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { applicationRecordToApplicantSession } from "@/lib/application-to-applicant-session";
 import {
   applicantDisplayName,
@@ -11,8 +11,15 @@ import type {
   ScholarsManagementSection,
   ScholarsNestedViewId,
 } from "@/lib/coordinator-scholars-nav";
+import {
+  approveScholarFormInStorage,
+  readScholarFormStatusFromStorage,
+  type ScholarFormStatus,
+} from "@/lib/scholar-form-status";
+import { useScholarFormApproverSession } from "./scholar-form-approve-controls";
+import { ScholarFormRemindButton } from "./scholar-form-remind-button";
 import { CoordinatorScholarFormView } from "./coordinator-scholar-form-view";
-import { formatDate, StatusBadge } from "./coordinator-shared";
+import { formatDate, FormStatusBadge } from "./coordinator-shared";
 
 function scholarHost(app: ApplicationRecord): string {
   return app.nomineeHostUniversity || app.preferredHostInstitution || "";
@@ -62,6 +69,13 @@ export function CoordinatorScholarFormRoster({
   const [search, setSearch] = useState("");
   const [mobilityFilter, setMobilityFilter] = useState("all");
   const [viewing, setViewing] = useState<ApplicationRecord | null>(null);
+  const [approving, setApproving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const [formMeta, setFormMeta] = useState<
+    Record<string, { status: ScholarFormStatus; submittedAt: string | null }>
+  >({});
+  const { sessionUser, canApproveRole } = useScholarFormApproverSession();
 
   const mobilityOptions = useMemo(() => {
     const set = new Set(
@@ -69,6 +83,60 @@ export function CoordinatorScholarFormRoster({
     );
     return Array.from(set).sort();
   }, [scholars]);
+
+  const refreshFormMeta = () => {
+    const next: Record<
+      string,
+      { status: ScholarFormStatus; submittedAt: string | null }
+    > = {};
+    for (const app of scholars) {
+      next[app.id] = readScholarFormStatusFromStorage(viewId, app.id);
+    }
+    setFormMeta(next);
+  };
+
+  useEffect(() => {
+    refreshFormMeta();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh when roster inputs change
+  }, [scholars, viewId, viewing]);
+
+  const canApproveViewing = useMemo(() => {
+    if (!viewing) return false;
+    if (formMeta[viewing.id]?.status === "approved") return false;
+    return canApproveRole;
+  }, [canApproveRole, viewing, formMeta]);
+
+  const approveViewing = async () => {
+    if (!viewing || !sessionUser || !canApproveRole) return;
+    if (formMeta[viewing.id]?.status === "approved") return;
+    if (
+      !window.confirm(
+        `Approve ${viewLabel} for ${applicantDisplayName(viewing) || viewing.id}? This records your sign-off.`
+      )
+    ) {
+      return;
+    }
+    setActionError(null);
+    setApproving(true);
+    try {
+      const next = approveScholarFormInStorage({
+        viewId,
+        applicationId: viewing.id,
+        approverName: sessionUser.name,
+        asFocalPerson: sessionUser.isFocalPerson,
+        asCoordinator:
+          sessionUser.role === "Coordinator" ||
+          sessionUser.role === "Super Admin",
+      });
+      setFormMeta((prev) => ({ ...prev, [viewing.id]: next }));
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not approve this form."
+      );
+    } finally {
+      setApproving(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -85,12 +153,13 @@ export function CoordinatorScholarFormRoster({
         scholarMobility(app),
         app.nomineeAreaOfStudy,
         app.proposedAcademicProgramme,
+        formMeta[app.id]?.status,
       ]
         .join(" ")
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [scholars, search, mobilityFilter]);
+  }, [scholars, search, mobilityFilter, formMeta]);
 
   const viewingSession = viewing
     ? applicationRecordToApplicantSession(viewing)
@@ -128,6 +197,23 @@ export function CoordinatorScholarFormRoster({
         </div>
       </div>
 
+      {actionError && (
+        <p
+          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800"
+          role="alert"
+        >
+          {actionError}
+        </p>
+      )}
+      {actionSuccess && (
+        <p
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
+          role="status"
+        >
+          {actionSuccess}
+        </p>
+      )}
+
       <div className="min-w-max rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
           <h2 className="text-base font-bold text-[#062763]">
@@ -161,7 +247,12 @@ export function CoordinatorScholarFormRoster({
                   </td>
                 </tr>
               ) : (
-                filtered.map((app) => (
+                filtered.map((app) => {
+                  const meta = formMeta[app.id] ?? {
+                    status: "pending" as const,
+                    submittedAt: null,
+                  };
+                  return (
                   <tr key={app.id} className="hover:bg-[#062763]/5">
                     <td className="px-4 py-3">
                       <p className="font-semibold text-slate-900">
@@ -181,24 +272,48 @@ export function CoordinatorScholarFormRoster({
                       </p>
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={app.status} />
+                      <FormStatusBadge status={meta.status} />
                     </td>
                     <td className="px-4 py-3 font-semibold text-slate-900">
-                      {formatDate(app.submittedAt)}
+                      {meta.submittedAt
+                        ? Number.isNaN(Date.parse(meta.submittedAt))
+                          ? meta.submittedAt
+                          : formatDate(meta.submittedAt)
+                        : "—"}
                     </td>
                     <td className="px-4 py-3">
-                      <button
-                        type="button"
-                        onClick={() => setViewing(app)}
-                        title="View form"
-                        aria-label={`View ${viewLabel} for ${applicantDisplayName(app) || app.id}`}
-                        className="inline-flex rounded-lg border-2 border-[#062763]/25 p-1.5 text-[#062763] transition hover:bg-[#062763]/5"
-                      >
-                        <ViewIcon />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setViewing(app)}
+                          title="View form"
+                          aria-label={`View ${viewLabel} for ${applicantDisplayName(app) || app.id}`}
+                          className="inline-flex rounded-lg border-2 border-[#062763]/25 p-1.5 text-[#062763] transition hover:bg-[#062763]/5"
+                        >
+                          <ViewIcon />
+                        </button>
+                        {meta.status !== "approved" ? (
+                          <ScholarFormRemindButton
+                            applicationId={app.id}
+                            scholarName={applicantDisplayName(app)}
+                            viewId={viewId}
+                            formLabel={viewLabel}
+                            compact
+                            onError={(message) => {
+                              setActionSuccess(null);
+                              setActionError(message);
+                            }}
+                            onSuccess={(message) => {
+                              setActionError(null);
+                              setActionSuccess(message);
+                            }}
+                          />
+                        ) : null}
+                      </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -214,10 +329,10 @@ export function CoordinatorScholarFormRoster({
           onClick={() => setViewing(null)}
         >
           <div
-            className="my-4 w-full max-w-5xl rounded-xl border border-slate-200 bg-white shadow-xl"
+            className="my-4 flex max-h-[95vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3 sm:px-5">
               <div className="min-w-0">
                 <p className="text-xs font-semibold uppercase tracking-wide text-[#062763]/70">
                   {viewLabel}
@@ -232,15 +347,63 @@ export function CoordinatorScholarFormRoster({
                   {viewing.id} · {applicantPrimaryEmail(viewing)}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewing(null)}
-                className="shrink-0 rounded-lg border-2 border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
-              >
-                Close
-              </button>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                {formMeta[viewing.id]?.status === "approved" ? (
+                  <span className="inline-flex items-center rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900">
+                    Approved
+                  </span>
+                ) : (
+                  <ScholarFormRemindButton
+                    applicationId={viewing.id}
+                    scholarName={applicantDisplayName(viewing)}
+                    viewId={viewId}
+                    formLabel={viewLabel}
+                    onError={(message) => {
+                      setActionSuccess(null);
+                      setActionError(message);
+                    }}
+                    onSuccess={(message) => {
+                      setActionError(null);
+                      setActionSuccess(message);
+                    }}
+                  />
+                )}
+                {canApproveViewing ? (
+                  <button
+                    type="button"
+                    disabled={approving || !sessionUser}
+                    onClick={() => void approveViewing()}
+                    className="rounded-lg bg-[#062763] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#0a3580] disabled:opacity-50"
+                  >
+                    {approving ? "Approving…" : "Approve"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setViewing(null)}
+                  className="rounded-lg border-2 border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-800 transition hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
             </div>
-            <div className="max-h-[80vh] overflow-y-auto p-4 sm:p-6">
+            {actionError ? (
+              <p
+                className="shrink-0 border-b border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-800 sm:px-5"
+                role="alert"
+              >
+                {actionError}
+              </p>
+            ) : null}
+            {actionSuccess ? (
+              <p
+                className="shrink-0 border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 sm:px-5"
+                role="status"
+              >
+                {actionSuccess}
+              </p>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
               <CoordinatorScholarFormView
                 section={section}
                 viewId={viewId}

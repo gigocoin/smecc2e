@@ -1,3 +1,5 @@
+import { readApprovalFields } from "./scholar-form-approval";
+
 export const MOBILITY_THEMATIC_AREAS = [
   "Sustainable Energy",
   "Sustainable materials",
@@ -30,6 +32,12 @@ export type MobilityDetailsFormData = {
   declared: boolean;
   signature: string;
   signedAt: string;
+  /** Host focal person approval (optional; set by dashboard Approve). */
+  focalPersonApprovedAt?: string;
+  focalPersonApprovedBy?: string;
+  /** SMECC2E coordinator approval (optional; set by dashboard Approve). */
+  coordinatorApprovedAt?: string;
+  coordinatorApprovedBy?: string;
 };
 
 const COHORTS = new Set(["cohort-1", "cohort-2", "cohort-3"]);
@@ -96,6 +104,7 @@ export function parseMobilityDetailsFormData(
     declared: true,
     signature,
     signedAt,
+    ...readApprovalFields(record),
   };
 }
 

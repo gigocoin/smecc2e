@@ -1,3 +1,5 @@
+import { readApprovalFields } from "./scholar-form-approval";
+
 export const PHOTO_CONSENT_ITEMS = [
   ["portrait", "Portrait/profile photograph supplied by me"],
   [
@@ -78,6 +80,10 @@ export type PhotoPublicationConsentFormData = {
   declared: boolean;
   signature: string;
   signedAt: string;
+  focalPersonApprovedAt?: string;
+  focalPersonApprovedBy?: string;
+  coordinatorApprovedAt?: string;
+  coordinatorApprovedBy?: string;
 };
 
 const COHORTS = new Set(["cohort-1", "cohort-2", "cohort-3"]);
@@ -171,6 +177,7 @@ export function parsePhotoPublicationConsentFormData(
     declared: true,
     signature,
     signedAt,
+    ...readApprovalFields(record),
   };
 }
 

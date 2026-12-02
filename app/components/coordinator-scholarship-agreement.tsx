@@ -7,8 +7,14 @@ import {
   type ApplicationRecord,
 } from "@/lib/application-types";
 import { downloadScholarshipAgreementPdf } from "@/lib/scholarship-acceptance-download";
-import { scholarshipAgreementCohortLabel } from "@/lib/scholarship-agreement-shared";
-import { formatDate, StatusBadge } from "./coordinator-shared";
+import {
+  scholarshipAgreementCohortLabel,
+  type ScholarshipAgreementFormData,
+} from "@/lib/scholarship-agreement-shared";
+import { onboardingFormStatus } from "@/lib/scholar-form-status";
+import { ScholarFormApproveButton } from "./scholar-form-approve-controls";
+import { ScholarFormRemindButton } from "./scholar-form-remind-button";
+import { formatDate, FormStatusBadge } from "./coordinator-shared";
 import { ScholarshipAgreementDocument } from "./scholarship-agreement-document";
 
 function scholarHost(app: ApplicationRecord): string {
@@ -95,27 +101,20 @@ export function CoordinatorScholarshipAgreement({
   const [downloading, setDownloading] = useState(false);
   const [pendingPdfId, setPendingPdfId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
-
-  const submitted = useMemo(
-    () =>
-      scholars.filter(
-        (app) =>
-          app.scholarshipAgreementSubmitted && app.scholarshipAgreementData
-      ),
-    [scholars]
-  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return submitted;
-    return submitted.filter((app) => {
+    if (!q) return scholars;
+    return scholars.filter((app) => {
       const haystack = [
         app.id,
         applicantDisplayName(app),
         applicantPrimaryEmail(app),
         scholarHost(app),
         scholarMobility(app),
+        onboardingFormStatus(app, "agreement"),
         app.scholarshipAgreementData?.cohort,
         app.scholarshipAgreementData?.signature,
         app.scholarshipAgreementData?.agreementVersion,
@@ -124,7 +123,7 @@ export function CoordinatorScholarshipAgreement({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [submitted, search]);
+  }, [scholars, search]);
 
   useEffect(() => {
     if (!pendingPdfId || !viewing || viewing.id !== pendingPdfId) return;
@@ -223,15 +222,23 @@ export function CoordinatorScholarshipAgreement({
           {actionError}
         </p>
       )}
+      {actionSuccess && (
+        <p
+          className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800"
+          role="status"
+        >
+          {actionSuccess}
+        </p>
+      )}
 
       <div className="min-w-max rounded-xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-4 py-3 sm:px-5">
           <h2 className="text-base font-bold text-[#062763]">
-            Signed agreements ({filtered.length})
+            Scholars ({filtered.length})
           </h2>
           <p className="mt-1 text-xs font-semibold text-slate-700">
-            Scholars who have completed the scholarship agreement / e-signature
-            form.
+            Track scholarship agreement / e-signature status and send reminders
+            to complete the form.
           </p>
         </div>
         <div>
@@ -255,12 +262,13 @@ export function CoordinatorScholarshipAgreement({
                   >
                     {loading
                       ? "Loading scholars…"
-                      : "No scholarship agreements have been signed yet."}
+                      : "No scholars match your filters."}
                   </td>
                 </tr>
               ) : (
                 filtered.map((app) => {
-                  const form = app.scholarshipAgreementData!;
+                  const form = app.scholarshipAgreementData;
+                  const status = onboardingFormStatus(app, "agreement");
                   return (
                     <tr key={app.id} className="hover:bg-[#062763]/5">
                       <td className="px-4 py-3">
@@ -281,26 +289,46 @@ export function CoordinatorScholarshipAgreement({
                         </p>
                       </td>
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {scholarshipAgreementCohortLabel(form.cohort)}
+                        {form
+                          ? scholarshipAgreementCohortLabel(form.cohort)
+                          : "—"}
                       </td>
                       <td className="px-4 py-3 font-semibold text-slate-900">
-                        {form.signedAt ||
+                        {form?.signedAt ||
                           formatDate(app.scholarshipAgreementSubmittedAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <StatusBadge status={app.status} />
+                        <FormStatusBadge status={status} />
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setViewing(app)}
-                            title="View agreement"
-                            aria-label={`View scholarship agreement for ${applicantDisplayName(app) || app.id}`}
-                            className="inline-flex rounded-lg border-2 border-[#062763]/25 p-1.5 text-[#062763] transition hover:bg-[#062763]/5"
-                          >
-                            <ViewIcon />
-                          </button>
+                          {form ? (
+                            <button
+                              type="button"
+                              onClick={() => setViewing(app)}
+                              title="View agreement"
+                              aria-label={`View scholarship agreement for ${applicantDisplayName(app) || app.id}`}
+                              className="inline-flex rounded-lg border-2 border-[#062763]/25 p-1.5 text-[#062763] transition hover:bg-[#062763]/5"
+                            >
+                              <ViewIcon />
+                            </button>
+                          ) : null}
+                          {status !== "approved" ? (
+                            <ScholarFormRemindButton
+                              applicationId={app.id}
+                              scholarName={applicantDisplayName(app)}
+                              kind="agreement"
+                              compact
+                              onError={(message) => {
+                                setActionSuccess(null);
+                                setActionError(message);
+                              }}
+                              onSuccess={(message) => {
+                                setActionError(null);
+                                setActionSuccess(message);
+                              }}
+                            />
+                          ) : null}
                           <button
                             type="button"
                             disabled={rejectingId === app.id}
@@ -344,13 +372,44 @@ export function CoordinatorScholarshipAgreement({
                   {applicantDisplayName(viewing)} · {viewing.id}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewing(null)}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Close
-              </button>
+              <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                {onboardingFormStatus(viewing, "agreement") !== "approved" ? (
+                  <ScholarFormRemindButton
+                    applicationId={viewing.id}
+                    scholarName={applicantDisplayName(viewing)}
+                    kind="agreement"
+                    onError={(message) => {
+                      setActionSuccess(null);
+                      setActionError(message);
+                    }}
+                    onSuccess={(message) => {
+                      setActionError(null);
+                      setActionSuccess(message);
+                    }}
+                  />
+                ) : null}
+                <ScholarFormApproveButton
+                  applicationId={viewing.id}
+                  kind="agreement"
+                  form={viewing.scholarshipAgreementData}
+                  onApproved={(form) => {
+                    setViewing({
+                      ...viewing,
+                      scholarshipAgreementData:
+                        form as unknown as ScholarshipAgreementFormData,
+                    });
+                    onRejected();
+                  }}
+                  onError={setActionError}
+                />
+                <button
+                  type="button"
+                  onClick={() => setViewing(null)}
+                  className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Close
+                </button>
+              </div>
             </div>
             <div
               ref={documentRef}

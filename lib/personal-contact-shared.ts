@@ -1,3 +1,5 @@
+import { readApprovalFields } from "./scholar-form-approval";
+
 export type PersonalContactCohort = "cohort-1" | "cohort-2" | "cohort-3";
 
 export type PersonalContactFormData = {
@@ -15,6 +17,10 @@ export type PersonalContactFormData = {
   declared: boolean;
   signature: string;
   signedAt: string;
+  focalPersonApprovedAt?: string;
+  focalPersonApprovedBy?: string;
+  coordinatorApprovedAt?: string;
+  coordinatorApprovedBy?: string;
 };
 
 const COHORTS = new Set(["cohort-1", "cohort-2", "cohort-3"]);
@@ -63,6 +69,7 @@ export function parsePersonalContactFormData(
     declared: true,
     signature,
     signedAt,
+    ...readApprovalFields(record),
   };
 }
 

@@ -25,6 +25,104 @@ body {
   font-family: Arial, Helvetica, sans-serif;
 }
 
+/* Scholar / form controls: solid brand blue, including disabled/read-only */
+input[type="checkbox"],
+input[type="radio"] {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 1.15rem;
+  height: 1.15rem;
+  flex-shrink: 0;
+  margin: 0;
+  border: 2px solid #062763 !important;
+  background-color: #ffffff !important;
+  background-image: none !important;
+  color: #062763 !important;
+  accent-color: #062763 !important;
+  cursor: pointer;
+  vertical-align: middle;
+  opacity: 1 !important;
+  filter: none !important;
+  -webkit-filter: none !important;
+  color-scheme: light;
+}
+
+input[type="radio"] {
+  border-radius: 9999px !important;
+}
+
+input[type="checkbox"] {
+  border-radius: 0.25rem !important;
+}
+
+input[type="checkbox"]:checked,
+input[type="checkbox"]:checked:disabled,
+input[type="checkbox"]:checked[readonly],
+input[type="checkbox"]:checked[aria-disabled="true"] {
+  background-color: #062763 !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  background-size: 0.85rem 0.85rem !important;
+  border-color: #062763 !important;
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+input[type="radio"]:checked,
+input[type="radio"]:checked:disabled,
+input[type="radio"]:checked[readonly],
+input[type="radio"]:checked[aria-disabled="true"] {
+  background-color: #ffffff !important;
+  background-image: radial-gradient(
+    circle,
+    #062763 0 42%,
+    #ffffff 46% 100%
+  ) !important;
+  border-color: #062763 !important;
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled,
+input[type="checkbox"][readonly],
+input[type="radio"][readonly],
+input[type="checkbox"][aria-disabled="true"],
+input[type="radio"][aria-disabled="true"] {
+  cursor: default !important;
+  opacity: 1 !important;
+  filter: none !important;
+  -webkit-filter: none !important;
+  border-color: #062763 !important;
+  color: #062763 !important;
+  accent-color: #062763 !important;
+  -webkit-text-fill-color: #062763 !important;
+}
+
+input[type="checkbox"]:focus-visible,
+input[type="radio"]:focus-visible {
+  outline: 2px solid #062763;
+  outline-offset: 2px;
+}
+
+select {
+  accent-color: #062763;
+  color: #062763;
+}
+
+select:disabled {
+  color: #062763 !important;
+  opacity: 1 !important;
+  filter: none !important;
+  -webkit-text-fill-color: #062763 !important;
+  cursor: default;
+}
+
+select option {
+  color: #062763;
+}
+
 @keyframes region-stat-in {
   from {
     opacity: 0;

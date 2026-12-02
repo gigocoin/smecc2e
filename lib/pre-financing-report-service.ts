@@ -1,7 +1,20 @@
-import { Prisma, type PreFinancingTranche } from "@prisma/client";
+import {
+  Prisma,
+  type PreFinancingReportStatus as PrismaReportStatus,
+  type PreFinancingTranche,
+} from "@prisma/client";
 import type { FinanceRecordsView } from "./finance-coordinator-nav";
 import { prisma } from "./prisma";
-import type { PreFinancingReportRecord } from "./pre-financing-reports";
+import type {
+  PreFinancingReportRecord,
+  PreFinancingReportStatus,
+} from "./pre-financing-reports";
+import {
+  createPreFinancingReportId,
+  isStoredAttachmentRef,
+  preFinancingReportFileApiPath,
+  storePreFinancingReportAttachment,
+} from "./pre-financing-report-storage";
 
 export type CreatePreFinancingReportInput = {
   tranche: FinanceRecordsView;
@@ -79,18 +92,39 @@ function parseMonth(value: string): string {
   return month;
 }
 
-function requirePdfAttachment(
+function isExcelFileName(fileName: string): boolean {
+  const name = fileName.trim().toLowerCase();
+  return (
+    name.endsWith(".xls") ||
+    name.endsWith(".xlsx") ||
+    name.endsWith(".xlsm")
+  );
+}
+
+function isPdfFileName(fileName: string): boolean {
+  return fileName.trim().toLowerCase().endsWith(".pdf");
+}
+
+function requireAttachment(
   fileName: string,
   dataUrl: string,
-  label: string
+  label: string,
+  kind: "excel" | "pdf"
 ): { fileName: string; dataUrl: string } {
   const name = fileName.trim();
   const data = dataUrl.trim();
+  const kindLabel = kind === "excel" ? "Excel file" : "PDF";
   if (!name || !data) {
-    throw new Error(`Upload a ${label} PDF.`);
+    throw new Error(`Upload a ${label} ${kindLabel}.`);
   }
-  if (!data.startsWith("data:")) {
+  if (!data.startsWith("data:") && !isStoredAttachmentRef(data)) {
     throw new Error(`${label} file data is invalid.`);
+  }
+  if (kind === "excel" && !isExcelFileName(name)) {
+    throw new Error(`${label} must be an Excel file (.xls, .xlsx).`);
+  }
+  if (kind === "pdf" && !isPdfFileName(name)) {
+    throw new Error(`${label} must be a PDF file.`);
   }
   return { fileName: name, dataUrl: data };
 }
@@ -104,14 +138,12 @@ type ReportRow = {
   year: string;
   month: string;
   financialReportFileName: string;
-  financialReportFileDataUrl: string;
   ledgerFileName: string;
-  ledgerFileDataUrl: string;
   supportingDocumentFileName: string;
-  supportingDocumentFileDataUrl: string;
   contributionToScholarship: Prisma.Decimal;
   contributionToInstitution: Prisma.Decimal;
   specialNeeds: Prisma.Decimal;
+  status: PrismaReportStatus;
   createdAt: Date;
 };
 
@@ -125,16 +157,33 @@ function mapReport(row: ReportRow): PreFinancingReportRecord {
     year: row.year,
     month: row.month,
     financialReportFileName: row.financialReportFileName,
-    financialReportFileDataUrl: row.financialReportFileDataUrl,
+    financialReportFileDataUrl: preFinancingReportFileApiPath(
+      row.id,
+      "financial-report"
+    ),
     ledgerFileName: row.ledgerFileName,
-    ledgerFileDataUrl: row.ledgerFileDataUrl,
+    ledgerFileDataUrl: preFinancingReportFileApiPath(row.id, "ledger"),
     supportingDocumentFileName: row.supportingDocumentFileName,
-    supportingDocumentFileDataUrl: row.supportingDocumentFileDataUrl,
+    supportingDocumentFileDataUrl: preFinancingReportFileApiPath(
+      row.id,
+      "supporting-document"
+    ),
     contributionToScholarship: row.contributionToScholarship.toString(),
     contributionToInstitution: row.contributionToInstitution.toString(),
     specialNeeds: row.specialNeeds.toString(),
+    status:
+      row.status === "APPROVED" || row.status === "REJECTED"
+        ? row.status
+        : "PENDING",
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+function parseReportStatus(value: string): PreFinancingReportStatus {
+  if (value === "APPROVED" || value === "REJECTED" || value === "PENDING") {
+    return value;
+  }
+  throw new Error("Select Approve or Reject.");
 }
 
 const includeOfficer = {
@@ -177,20 +226,23 @@ function buildReportData(input: {
   contributionToInstitution: string;
   specialNeeds: string;
 }) {
-  const financial = requirePdfAttachment(
+  const financial = requireAttachment(
     input.financialReportFileName,
     input.financialReportFileDataUrl,
-    "financial report"
+    "Financial report",
+    "excel"
   );
-  const ledger = requirePdfAttachment(
+  const ledger = requireAttachment(
     input.ledgerFileName,
     input.ledgerFileDataUrl,
-    "ledger"
+    "Ledger",
+    "excel"
   );
-  const supporting = requirePdfAttachment(
+  const supporting = requireAttachment(
     input.supportingDocumentFileName,
     input.supportingDocumentFileDataUrl,
-    "supporting document"
+    "Supporting document",
+    "pdf"
   );
   const institutionName = input.institutionName.trim();
   const financeOfficerName = input.financeOfficerName.trim();
@@ -244,7 +296,23 @@ export async function listPreFinancingReports(options?: {
       ...(tranche ? { tranche } : {}),
       ...(financeOfficerId ? { financeOfficerId } : {}),
     },
-    include: includeOfficer,
+    select: {
+      id: true,
+      tranche: true,
+      financeOfficer: { select: { publicId: true } },
+      institutionName: true,
+      financeOfficerName: true,
+      year: true,
+      month: true,
+      financialReportFileName: true,
+      ledgerFileName: true,
+      supportingDocumentFileName: true,
+      contributionToScholarship: true,
+      contributionToInstitution: true,
+      specialNeeds: true,
+      status: true,
+      createdAt: true,
+    },
     orderBy: [{ year: "desc" }, { month: "desc" }, { createdAt: "desc" }],
   });
   return rows.map(mapReport);
@@ -260,11 +328,38 @@ export async function createPreFinancingReport(
     input.financeOfficerPublicId
   );
   const data = buildReportData(input);
+  const reportId = createPreFinancingReportId();
+  const [financialReportFileDataUrl, ledgerFileDataUrl, supportingDocumentFileDataUrl] =
+    await Promise.all([
+      storePreFinancingReportAttachment({
+        reportId,
+        kind: "financial-report",
+        fileName: data.financialReportFileName,
+        dataUrl: data.financialReportFileDataUrl,
+      }),
+      storePreFinancingReportAttachment({
+        reportId,
+        kind: "ledger",
+        fileName: data.ledgerFileName,
+        dataUrl: data.ledgerFileDataUrl,
+      }),
+      storePreFinancingReportAttachment({
+        reportId,
+        kind: "supporting-document",
+        fileName: data.supportingDocumentFileName,
+        dataUrl: data.supportingDocumentFileDataUrl,
+      }),
+    ]);
+
   const row = await prisma.preFinancingReport.create({
     data: {
+      id: reportId,
       tranche: VIEW_TO_TRANCHE[input.tranche],
       financeOfficerId,
       ...data,
+      financialReportFileDataUrl,
+      ledgerFileDataUrl,
+      supportingDocumentFileDataUrl,
     },
     include: includeOfficer,
   });
@@ -290,9 +385,54 @@ export async function updatePreFinancingReport(
   }
 
   const data = buildReportData(input);
+  const [financialReportFileDataUrl, ledgerFileDataUrl, supportingDocumentFileDataUrl] =
+    await Promise.all([
+      storePreFinancingReportAttachment({
+        reportId: id,
+        kind: "financial-report",
+        fileName: data.financialReportFileName,
+        dataUrl: data.financialReportFileDataUrl,
+      }),
+      storePreFinancingReportAttachment({
+        reportId: id,
+        kind: "ledger",
+        fileName: data.ledgerFileName,
+        dataUrl: data.ledgerFileDataUrl,
+      }),
+      storePreFinancingReportAttachment({
+        reportId: id,
+        kind: "supporting-document",
+        fileName: data.supportingDocumentFileName,
+        dataUrl: data.supportingDocumentFileDataUrl,
+      }),
+    ]);
+
   const row = await prisma.preFinancingReport.update({
     where: { id },
-    data,
+    data: {
+      ...data,
+      financialReportFileDataUrl,
+      ledgerFileDataUrl,
+      supportingDocumentFileDataUrl,
+    },
+    include: includeOfficer,
+  });
+  return mapReport(row);
+}
+
+export async function updatePreFinancingReportStatus(
+  id: string,
+  statusInput: string
+): Promise<PreFinancingReportRecord> {
+  const existing = await prisma.preFinancingReport.findUnique({
+    where: { id },
+  });
+  if (!existing) throw new Error("Pre-financing report not found.");
+
+  const status = parseReportStatus(statusInput);
+  const row = await prisma.preFinancingReport.update({
+    where: { id },
+    data: { status },
     include: includeOfficer,
   });
   return mapReport(row);

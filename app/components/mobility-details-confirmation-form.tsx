@@ -531,9 +531,15 @@ export function MobilityDetailsConfirmationForm({
           rows={[
             {
               role: "Host focal person",
-              name: pending(letter?.focalPerson || form.hostName),
-              signature: "Pending",
-              date: "Pending",
+              name: pending(
+                form.focalPersonApprovedBy ||
+                  letter?.focalPerson ||
+                  form.hostName
+              ),
+              signature: form.focalPersonApprovedAt
+                ? "Approved"
+                : "Pending",
+              date: form.focalPersonApprovedAt || "Pending",
             },
           ]}
         />
@@ -542,9 +548,13 @@ export function MobilityDetailsConfirmationForm({
           rows={[
             {
               role: "SMECC2E coordinator",
-              name: "SMECC2E coordinator",
-              signature: "Pending",
-              date: "Pending",
+              name: pending(
+                form.coordinatorApprovedBy || "SMECC2E coordinator"
+              ),
+              signature: form.coordinatorApprovedAt
+                ? "Approved"
+                : "Pending",
+              date: form.coordinatorApprovedAt || "Pending",
             },
           ]}
         />

@@ -1,21 +1,10 @@
-import { Suspense } from "react";
-import { CoordinatorFinancial } from "../../components/coordinator-financial";
+import { redirect } from "next/navigation";
 
 export const metadata = {
-  title: "Financial management | Coordinator | SMECC2E",
-  description: "SMECC2E coordinator financial management.",
+  title: "Financial Records | Coordinator | SMECC2E",
+  description: "SMECC2E coordinator financial records.",
 };
 
 export default function CoordinatorFinancePage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="flex flex-1 items-center justify-center p-12 text-sm text-slate-600">
-          Loading financial management…
-        </div>
-      }
-    >
-      <CoordinatorFinancial />
-    </Suspense>
-  );
+  redirect("/coordinator/financial-records");
 }

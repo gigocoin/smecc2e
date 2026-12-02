@@ -6,24 +6,22 @@ import {
   type FinanceRecordsView,
 } from "@/lib/finance-coordinator-nav";
 import {
-  createPdfObjectUrl,
-  downloadPdfAttachment,
   formatEuros,
   formatEuroString,
   formatReportPeriod,
+  PRE_FINANCING_REPORT_STATUS_OPTIONS,
+  preFinancingReportAttachmentUrl,
   reportExpenseTotal,
   sortReportsByLatestDate,
-  trancheLabel,
   type PreFinancingReportRecord,
+  type PreFinancingReportStatus,
 } from "@/lib/pre-financing-reports";
+import {
+  FinanceAttachmentPreviewModal,
+  type FinancePreviewAttachment,
+} from "./finance-attachment-preview-modal";
 
 type TrancheFilter = "all" | FinanceRecordsView;
-
-type PreviewAttachment = {
-  label: string;
-  fileName: string;
-  dataUrl: string;
-};
 
 const FILTERS: { id: TrancheFilter; label: string }[] = [
   { id: "all", label: "All tranches" },
@@ -33,112 +31,15 @@ const FILTERS: { id: TrancheFilter; label: string }[] = [
   })),
 ];
 
-function PdfPreviewModal({
-  attachment,
-  onClose,
-}: {
-  attachment: PreviewAttachment;
-  onClose: () => void;
-}) {
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const url = createPdfObjectUrl(attachment.dataUrl);
-    if (!url) {
-      setError("Could not load this PDF for preview.");
-      setObjectUrl(null);
-      return;
-    }
-    setError(null);
-    setObjectUrl(url);
-    return () => {
-      URL.revokeObjectURL(url);
-    };
-  }, [attachment.dataUrl]);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pdf-preview-title"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
-          <div className="min-w-0">
-            <h2
-              id="pdf-preview-title"
-              className="text-base font-bold text-[#062763]"
-            >
-              {attachment.label}
-            </h2>
-            <p
-              className="mt-1 truncate text-xs font-semibold text-slate-600"
-              title={attachment.fileName}
-            >
-              {attachment.fileName || "document.pdf"}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const ok = downloadPdfAttachment(
-                  attachment.dataUrl,
-                  attachment.fileName || "document.pdf"
-                );
-                if (!ok) {
-                  window.alert("Could not download this PDF.");
-                }
-              }}
-              className="rounded-lg bg-[#062763] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#062763]/90"
-            >
-              Download
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border-2 border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 transition hover:bg-slate-50"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-
-        <div className="min-h-0 flex-1 bg-slate-100 p-3 sm:p-4">
-          {error ? (
-            <div className="flex h-[70vh] items-center justify-center rounded-lg border border-dashed border-slate-300 bg-white px-4 text-center text-sm font-semibold text-slate-700">
-              {error}
-            </div>
-          ) : objectUrl ? (
-            <iframe
-              title={attachment.fileName || attachment.label}
-              src={objectUrl}
-              className="h-[70vh] w-full rounded-lg border border-slate-200 bg-white"
-            />
-          ) : (
-            <div className="flex h-[70vh] items-center justify-center rounded-lg border border-slate-200 bg-white text-sm font-medium text-slate-600">
-              Loading preview…
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function FinanceCoordinatorFinancialReports() {
   const [reports, setReports] = useState<PreFinancingReportRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [trancheFilter, setTrancheFilter] = useState<TrancheFilter>("all");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [statusUpdatingId, setStatusUpdatingId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
   const [previewAttachment, setPreviewAttachment] =
-    useState<PreviewAttachment | null>(null);
+    useState<FinancePreviewAttachment | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -168,6 +69,55 @@ export function FinanceCoordinatorFinancialReports() {
   useEffect(() => {
     setExpandedId(null);
   }, [trancheFilter]);
+
+  const handleStatusChange = async (
+    reportId: string,
+    status: PreFinancingReportStatus
+  ) => {
+    setStatusError(null);
+    setStatusUpdatingId(reportId);
+    const previous = reports.find((report) => report.id === reportId)?.status;
+    setReports((current) =>
+      current.map((report) =>
+        report.id === reportId ? { ...report, status } : report
+      )
+    );
+    try {
+      const res = await fetch(
+        `/api/pre-financing-reports/${encodeURIComponent(reportId)}/status`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status }),
+        }
+      );
+      const data = (await res.json()) as {
+        report?: PreFinancingReportRecord;
+        error?: string;
+      };
+      if (!res.ok || !data.report) {
+        throw new Error(data.error ?? "Could not update report status.");
+      }
+      setReports((current) =>
+        current.map((report) =>
+          report.id === data.report!.id ? data.report! : report
+        )
+      );
+    } catch (err) {
+      setReports((current) =>
+        current.map((report) =>
+          report.id === reportId
+            ? { ...report, status: previous ?? "PENDING" }
+            : report
+        )
+      );
+      setStatusError(
+        err instanceof Error ? err.message : "Could not update report status."
+      );
+    } finally {
+      setStatusUpdatingId(null);
+    }
+  };
 
   const filteredReports = useMemo(() => {
     const scoped =
@@ -277,6 +227,15 @@ export function FinanceCoordinatorFinancialReports() {
             </div>
           </div>
 
+          {statusError ? (
+            <p
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800"
+              role="alert"
+            >
+              {statusError}
+            </p>
+          ) : null}
+
           {loading ? (
             <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 px-4 py-8 text-center text-sm font-medium text-slate-600">
               Loading financial reports…
@@ -295,15 +254,16 @@ export function FinanceCoordinatorFinancialReports() {
               <table className="w-full table-fixed text-left text-sm">
                 <thead className="bg-[#e8f0ff] text-xs font-bold uppercase tracking-wide text-[#062763]">
                   <tr>
-                    <th className="w-10 px-2 py-3" aria-hidden />
-                    <th className="px-3 py-3 sm:px-4">Institution</th>
-                    <th className="px-3 py-3 sm:px-4">Finance officer</th>
-                    <th className="px-3 py-3 sm:px-4">Tranche</th>
-                    <th className="px-3 py-3 sm:px-4">Period</th>
-                    <th className="px-3 py-3 sm:px-4">Scholarship</th>
-                    <th className="px-3 py-3 sm:px-4">To institution</th>
-                    <th className="px-3 py-3 sm:px-4">Special needs</th>
-                    <th className="px-3 py-3 sm:px-4">Total</th>
+                    <th className="w-8 px-2 py-3" aria-hidden />
+                    <th className="w-[18%] px-2 py-3 sm:px-3">Institution</th>
+                    <th className="w-[12%] px-2 py-3 sm:px-3">Period</th>
+                    <th className="w-[12%] px-2 py-3 sm:px-3">Scholarship</th>
+                    <th className="w-[12%] px-2 py-3 sm:px-3">To institution</th>
+                    <th className="w-[12%] px-2 py-3 sm:px-3">Special needs</th>
+                    <th className="w-[12%] px-2 py-3 sm:px-3">Total</th>
+                    <th className="w-[16%] px-2 py-3 pr-3 sm:px-3 sm:pr-4">
+                      Status
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -313,17 +273,26 @@ export function FinanceCoordinatorFinancialReports() {
                       {
                         label: "Financial report",
                         fileName: report.financialReportFileName,
-                        dataUrl: report.financialReportFileDataUrl,
+                        dataUrl: preFinancingReportAttachmentUrl(
+                          report.id,
+                          "financial-report"
+                        ),
                       },
                       {
                         label: "Ledger",
                         fileName: report.ledgerFileName,
-                        dataUrl: report.ledgerFileDataUrl,
+                        dataUrl: preFinancingReportAttachmentUrl(
+                          report.id,
+                          "ledger"
+                        ),
                       },
                       {
                         label: "Supporting document",
                         fileName: report.supportingDocumentFileName,
-                        dataUrl: report.supportingDocumentFileDataUrl,
+                        dataUrl: preFinancingReportAttachmentUrl(
+                          report.id,
+                          "supporting-document"
+                        ),
                       },
                     ];
                     return (
@@ -354,38 +323,69 @@ export function FinanceCoordinatorFinancialReports() {
                               />
                             </svg>
                           </td>
-                          <td className="truncate px-3 py-3 font-semibold text-slate-900 sm:px-4">
+                          <td className="truncate px-2 py-3 font-semibold text-slate-900 sm:px-3">
                             {report.institutionName || "—"}
                           </td>
-                          <td className="truncate px-3 py-3 font-medium text-slate-800 sm:px-4">
-                            {report.financeOfficerName || "—"}
-                          </td>
-                          <td className="truncate px-3 py-3 font-medium text-slate-800 sm:px-4">
-                            {trancheLabel(report.tranche)}
-                          </td>
-                          <td className="truncate px-3 py-3 font-medium text-slate-800 sm:px-4">
+                          <td className="truncate px-2 py-3 font-medium text-slate-800 sm:px-3">
                             {formatReportPeriod(report)}
                           </td>
-                          <td className="truncate px-3 py-3 font-semibold text-[#062763] sm:px-4">
+                          <td className="truncate px-2 py-3 font-semibold text-[#062763] sm:px-3">
                             {formatEuroString(
                               report.contributionToScholarship
                             )}
                           </td>
-                          <td className="truncate px-3 py-3 font-semibold text-[#062763] sm:px-4">
+                          <td className="truncate px-2 py-3 font-semibold text-[#062763] sm:px-3">
                             {formatEuroString(
                               report.contributionToInstitution
                             )}
                           </td>
-                          <td className="truncate px-3 py-3 font-semibold text-[#062763] sm:px-4">
+                          <td className="truncate px-2 py-3 font-semibold text-[#062763] sm:px-3">
                             {formatEuroString(report.specialNeeds)}
                           </td>
-                          <td className="truncate px-3 py-3 font-bold text-[#062763] sm:px-4">
+                          <td className="truncate px-2 py-3 font-bold text-[#062763] sm:px-3">
                             {formatEuros(reportExpenseTotal(report))}
+                          </td>
+                          <td
+                            className="px-2 py-3 pr-3 sm:px-3 sm:pr-4"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            <select
+                              aria-label={`Status for ${report.institutionName || "report"}`}
+                              value={
+                                report.status === "APPROVED" ||
+                                report.status === "REJECTED"
+                                  ? report.status
+                                  : ""
+                              }
+                              disabled={statusUpdatingId === report.id}
+                              onChange={(event) => {
+                                const next = event.target.value;
+                                if (next !== "APPROVED" && next !== "REJECTED") {
+                                  return;
+                                }
+                                void handleStatusChange(report.id, next);
+                              }}
+                              className="box-border w-full max-w-full rounded-lg border-2 border-slate-300 bg-white px-1.5 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-[#062763] focus:ring-2 focus:ring-[#062763]/15 disabled:opacity-50"
+                            >
+                              <option value="" disabled>
+                                Select status
+                              </option>
+                              {PRE_FINANCING_REPORT_STATUS_OPTIONS.map(
+                                (option) => (
+                                  <option
+                                    key={option.value}
+                                    value={option.value}
+                                  >
+                                    {option.label}
+                                  </option>
+                                )
+                              )}
+                            </select>
                           </td>
                         </tr>
                         {isExpanded ? (
                           <tr className="bg-slate-50/80">
-                            <td colSpan={9} className="p-0">
+                            <td colSpan={8} className="p-0">
                               <div
                                 className="max-w-full border-t border-slate-200 p-4 sm:p-5"
                                 onClick={(event) => event.stopPropagation()}
@@ -447,7 +447,7 @@ export function FinanceCoordinatorFinancialReports() {
       </main>
 
       {previewAttachment ? (
-        <PdfPreviewModal
+        <FinanceAttachmentPreviewModal
           attachment={previewAttachment}
           onClose={() => setPreviewAttachment(null)}
         />

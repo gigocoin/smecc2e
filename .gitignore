@@ -30,6 +30,9 @@
 !/public/uploads/communication/
 /public/uploads/communication/*
 !/public/uploads/communication/.gitkeep
+!/public/uploads/pre-financing-reports/
+/public/uploads/pre-financing-reports/*
+!/public/uploads/pre-financing-reports/.gitkeep
 
 # misc
 .DS_Store

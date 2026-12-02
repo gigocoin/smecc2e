@@ -85,9 +85,34 @@ function isPdfFile(file: File | undefined | null): boolean {
   return byType || byName;
 }
 
-function yearOptions(now = new Date()): string[] {
-  const current = now.getFullYear();
-  return Array.from({ length: 8 }, (_, index) => String(current - index));
+const EXCEL_MIME_TYPES = new Set([
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel.sheet.macroenabled.12",
+]);
+
+function isExcelFile(file: File | undefined | null): boolean {
+  if (!file) return false;
+  const name = file.name.toLowerCase();
+  const byName =
+    name.endsWith(".xls") ||
+    name.endsWith(".xlsx") ||
+    name.endsWith(".xlsm");
+  const byType = EXCEL_MIME_TYPES.has(file.type.toLowerCase());
+  return byName || byType;
+}
+
+function isExcelFileName(fileName: string): boolean {
+  const name = fileName.trim().toLowerCase();
+  return (
+    name.endsWith(".xls") ||
+    name.endsWith(".xlsx") ||
+    name.endsWith(".xlsm")
+  );
+}
+
+function yearOptions(): string[] {
+  return Array.from({ length: 6 }, (_, index) => String(2026 + index));
 }
 
 function emptyForm(profile: SessionProfile | null): ReportFormState {
@@ -127,7 +152,7 @@ function formFromReport(report: PreFinancingReportDraft): ReportFormState {
   };
 }
 
-function readPdfAsDataUrl(file: File): Promise<string> {
+function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -188,17 +213,27 @@ function EuroAmountField({
   );
 }
 
-function PdfUploadField({
+function FileUploadField({
   id,
   label,
   fileName,
   disabled,
+  accept,
+  hint,
+  validate,
+  invalidMessage,
+  readErrorMessage,
   onSelect,
 }: {
   id: string;
   label: string;
   fileName: string;
   disabled: boolean;
+  accept: string;
+  hint: string;
+  validate: (file: File) => boolean;
+  invalidMessage: string;
+  readErrorMessage: string;
   onSelect: (
     fileName: string,
     dataUrl: string,
@@ -213,7 +248,7 @@ function PdfUploadField({
       <input
         id={id}
         type="file"
-        accept="application/pdf,.pdf"
+        accept={accept}
         disabled={disabled}
         className={`${inputClass} file:mr-3 file:rounded-md file:border-0 file:bg-[#062763] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white`}
         onChange={(event) => {
@@ -223,18 +258,18 @@ function PdfUploadField({
             void onSelect("", "", null);
             return;
           }
-          if (!isPdfFile(file)) {
+          if (!validate(file)) {
             input.value = "";
-            void onSelect("", "", "Only PDF files are allowed.");
+            void onSelect("", "", invalidMessage);
             return;
           }
           void (async () => {
             try {
-              const dataUrl = await readPdfAsDataUrl(file);
+              const dataUrl = await readFileAsDataUrl(file);
               await onSelect(file.name, dataUrl, null);
             } catch {
               input.value = "";
-              await onSelect("", "", "Could not read the selected PDF.");
+              await onSelect("", "", readErrorMessage);
             }
           })();
         }}
@@ -242,7 +277,7 @@ function PdfUploadField({
       {fileName ? (
         <p className="mt-1 text-xs font-semibold text-[#062763]">{fileName}</p>
       ) : (
-        <p className="mt-1 text-xs font-medium text-slate-600">PDF only</p>
+        <p className="mt-1 text-xs font-medium text-slate-600">{hint}</p>
       )}
     </div>
   );
@@ -308,11 +343,19 @@ export function FinanceOfficerPreFinancingReportModal({
       return;
     }
     if (!form.financialReportFileName || !form.financialReportFileDataUrl) {
-      setFormError("Upload a financial report PDF.");
+      setFormError("Upload a financial report Excel file.");
+      return;
+    }
+    if (!isExcelFileName(form.financialReportFileName)) {
+      setFormError("Financial report must be an Excel file (.xls, .xlsx).");
       return;
     }
     if (!form.ledgerFileName || !form.ledgerFileDataUrl) {
-      setFormError("Upload a ledger PDF.");
+      setFormError("Upload a ledger Excel file.");
+      return;
+    }
+    if (!isExcelFileName(form.ledgerFileName)) {
+      setFormError("Ledger must be an Excel file (.xls, .xlsx).");
       return;
     }
     if (
@@ -384,7 +427,7 @@ export function FinanceOfficerPreFinancingReportModal({
             id="pre-financing-report-title"
             className="text-base font-bold text-[#062763]"
           >
-            {isEditing ? "Edit Pre-Financing Report" : "Pre-Financing Report"}
+            {isEditing ? "Edit Financial Report" : "Financial Report"}
           </h2>
           <p className="mt-1 text-xs font-semibold text-slate-600">
             {isEditing
@@ -492,11 +535,16 @@ export function FinanceOfficerPreFinancingReportModal({
           <section className="space-y-4">
             <SectionHeading>Attachments</SectionHeading>
             <div className="space-y-4">
-              <PdfUploadField
-                id="report-financial-pdf"
+              <FileUploadField
+                id="report-financial-excel"
                 label="Financial Report Upload"
                 fileName={form.financialReportFileName}
                 disabled={saving}
+                accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                hint="Excel only (.xls, .xlsx)"
+                validate={isExcelFile}
+                invalidMessage="Only Excel files (.xls, .xlsx) are allowed."
+                readErrorMessage="Could not read the selected Excel file."
                 onSelect={(fileName, dataUrl, error) => {
                   update({
                     financialReportFileName: fileName,
@@ -505,11 +553,16 @@ export function FinanceOfficerPreFinancingReportModal({
                   if (error) setFormError(error);
                 }}
               />
-              <PdfUploadField
-                id="report-ledger-pdf"
+              <FileUploadField
+                id="report-ledger-excel"
                 label="Ledger Upload"
                 fileName={form.ledgerFileName}
                 disabled={saving}
+                accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                hint="Excel only (.xls, .xlsx)"
+                validate={isExcelFile}
+                invalidMessage="Only Excel files (.xls, .xlsx) are allowed."
+                readErrorMessage="Could not read the selected Excel file."
                 onSelect={(fileName, dataUrl, error) => {
                   update({
                     ledgerFileName: fileName,
@@ -518,11 +571,16 @@ export function FinanceOfficerPreFinancingReportModal({
                   if (error) setFormError(error);
                 }}
               />
-              <PdfUploadField
+              <FileUploadField
                 id="report-supporting-pdf"
                 label="Supporting Document Upload"
                 fileName={form.supportingDocumentFileName}
                 disabled={saving}
+                accept="application/pdf,.pdf"
+                hint="PDF only"
+                validate={isPdfFile}
+                invalidMessage="Only PDF files are allowed."
+                readErrorMessage="Could not read the selected PDF."
                 onSelect={(fileName, dataUrl, error) => {
                   update({
                     supportingDocumentFileName: fileName,

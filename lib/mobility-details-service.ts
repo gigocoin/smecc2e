@@ -62,3 +62,63 @@ export async function submitMobilityDetails(options: {
 
   return form;
 }
+
+export async function approveMobilityDetails(options: {
+  applicationRef: string;
+  approverName: string;
+  asFocalPerson: boolean;
+  asCoordinator: boolean;
+}): Promise<MobilityDetailsFormData> {
+  if (!options.asFocalPerson && !options.asCoordinator) {
+    throw new Error(
+      "Only coordinators or institution focal persons can approve this form."
+    );
+  }
+
+  const existing = await prisma.applicant.findFirst({
+    where: applicantWhereByRef(options.applicationRef),
+  });
+  if (!existing) throw new Error("Application not found");
+  if (!existing.mobilityDetailsSubmittedAt || !existing.mobilityDetailsData) {
+    throw new Error("Mobility details confirmation has not been submitted yet");
+  }
+
+  const current = parseMobilityDetailsFormData(existing.mobilityDetailsData);
+  if (!current) {
+    throw new Error("Mobility details confirmation form is incomplete");
+  }
+
+  const approvedAt = new Date().toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const next: MobilityDetailsFormData = { ...current };
+  let changed = false;
+
+  if (options.asFocalPerson && !current.focalPersonApprovedAt) {
+    next.focalPersonApprovedAt = approvedAt;
+    next.focalPersonApprovedBy =
+      options.approverName.trim() || "Host focal person";
+    changed = true;
+  }
+
+  if (options.asCoordinator && !current.coordinatorApprovedAt) {
+    next.coordinatorApprovedAt = approvedAt;
+    next.coordinatorApprovedBy =
+      options.approverName.trim() || "SMECC2E coordinator";
+    changed = true;
+  }
+
+  if (!changed) {
+    throw new Error("This form has already been approved for your role");
+  }
+
+  const updated = await prisma.applicant.update({
+    where: { id: existing.id },
+    data: { mobilityDetailsData: next },
+  });
+
+  await upsertScholarFromApplicant(updated);
+
+  return next;
+}

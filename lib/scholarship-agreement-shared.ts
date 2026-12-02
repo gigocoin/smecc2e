@@ -1,3 +1,5 @@
+import { readApprovalFields } from "./scholar-form-approval";
+
 export type ScholarshipAgreementCohort =
   | "cohort-1"
   | "cohort-2"
@@ -17,6 +19,10 @@ export type ScholarshipAgreementFormData = {
   declared: boolean;
   signature: string;
   signedAt: string;
+  focalPersonApprovedAt?: string;
+  focalPersonApprovedBy?: string;
+  coordinatorApprovedAt?: string;
+  coordinatorApprovedBy?: string;
 };
 
 const COHORTS = new Set(["cohort-1", "cohort-2", "cohort-3"]);
@@ -68,6 +74,7 @@ export function parseScholarshipAgreementFormData(
     declared: true,
     signature,
     signedAt,
+    ...readApprovalFields(record),
   };
 }
 

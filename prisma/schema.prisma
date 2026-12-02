@@ -751,6 +751,13 @@ enum PreFinancingTranche {
   THIRD
 }
 
+/// Review status for a submitted pre-financing report.
+enum PreFinancingReportStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 /// Pre-financing release recorded against a partner institution.
 model PreFinancing {
   id                 String              @id @default(cuid())
@@ -799,12 +806,14 @@ model PreFinancingReport {
   contributionToScholarship       Decimal             @map("contribution_to_scholarship") @db.Decimal(14, 2)
   contributionToInstitution       Decimal             @map("contribution_to_institution") @db.Decimal(14, 2)
   specialNeeds                    Decimal             @map("special_needs") @db.Decimal(14, 2)
+  status                          PreFinancingReportStatus @default(PENDING)
   createdAt                       DateTime            @default(now()) @map("created_at")
   updatedAt                       DateTime            @updatedAt @map("updated_at")
 
   @@index([tranche])
   @@index([financeOfficerId])
   @@index([year, month])
+  @@index([status])
   @@index([createdAt])
   @@map("pre_financing_reports")
 }

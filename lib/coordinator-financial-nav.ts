@@ -1,10 +1,16 @@
+import {
+  buildFinanceRecordsNav,
+  FINANCE_RECORDS_VIEW_LABELS,
+  isFinanceRecordsGroupActive,
+  isFinanceRecordsSubActive,
+  parseFinanceRecordsView,
+  type FinanceRecordsNavItem,
+  type FinanceRecordsView,
+} from "@/lib/finance-coordinator-nav";
+
 export type FinancialManagementSection =
-  | "budgets"
-  | "person_month"
-  | "scholarship_disbursement"
-  | "institutional_disbursement"
-  | "special_needs_disbursement"
-  | "overall_finance"
+  | "financial_records"
+  | "financial_reports"
   | "audit";
 
 export type FinancialManagementNavId = FinancialManagementSection;
@@ -12,7 +18,8 @@ export type FinancialManagementNavId = FinancialManagementSection;
 export type FinancialManagementNavItem = {
   id: FinancialManagementNavId;
   label: string;
-  href: string;
+  href?: string;
+  nestedMenu?: "financial_records";
   section: FinancialManagementSection;
 };
 
@@ -20,70 +27,96 @@ export const FINANCIAL_MANAGEMENT_SECTION_LABELS: Record<
   FinancialManagementSection,
   string
 > = {
-  budgets: "Budgets",
-  person_month: "Person-Month (Per Partner)",
-  scholarship_disbursement: "Scholarship-Disbursement",
-  institutional_disbursement: "Institutional-Disbursement",
-  special_needs_disbursement: "Special Needs-Disbursement",
-  overall_finance: "Overall Finance",
+  financial_records: "Financial Records",
+  financial_reports: "Financial Reports",
   audit: "Audit",
+};
+
+export {
+  FINANCE_RECORDS_VIEW_LABELS,
+  parseFinanceRecordsView,
+  type FinanceRecordsNavItem,
+  type FinanceRecordsView,
 };
 
 export function buildFinancialManagementNav(
   basePath: string
 ): FinancialManagementNavItem[] {
   const root = basePath.replace(/\/$/, "");
-  const financeBase = `${root}/finance`;
-
-  return (
-    Object.keys(
-      FINANCIAL_MANAGEMENT_SECTION_LABELS
-    ) as FinancialManagementSection[]
-  ).map((section) => ({
-    id: section,
-    label: FINANCIAL_MANAGEMENT_SECTION_LABELS[section],
-    section,
-    href:
-      section === "budgets"
-        ? financeBase
-        : `${financeBase}?section=${section}`,
-  }));
+  return [
+    {
+      id: "financial_records",
+      label: "Financial Records",
+      section: "financial_records",
+      nestedMenu: "financial_records",
+    },
+    {
+      id: "financial_reports",
+      label: "Financial Reports",
+      section: "financial_reports",
+      href: `${root}/financial-reports`,
+    },
+    {
+      id: "audit",
+      label: "Audit",
+      section: "audit",
+      href: `${root}/audit`,
+    },
+  ];
 }
 
-export function parseFinancialManagementSection(
-  sectionParam: string | null
-): FinancialManagementSection {
-  if (
-    sectionParam &&
-    sectionParam in FINANCIAL_MANAGEMENT_SECTION_LABELS &&
-    sectionParam !== "budgets"
-  ) {
-    return sectionParam as FinancialManagementSection;
-  }
-  return "budgets";
+export function buildCoordinatorFinanceRecordsNav(
+  basePath: string
+): FinanceRecordsNavItem[] {
+  return buildFinanceRecordsNav(basePath);
 }
 
 export function isFinancialManagementSubActive(
   item: FinancialManagementNavItem,
   pathname: string,
-  sectionParam: string | null,
+  recordParam: string | null,
   basePath: string
 ): boolean {
   const root = basePath.replace(/\/$/, "");
-  if (pathname !== `${root}/finance`) return false;
-  if (item.section === "budgets") {
-    return !sectionParam || sectionParam === "budgets";
+  if (item.section === "financial_records") {
+    return isFinanceRecordsGroupActive(pathname, root);
   }
-  return sectionParam === item.section;
+  if (item.section === "financial_reports") {
+    return (
+      pathname === `${root}/financial-reports` ||
+      pathname.startsWith(`${root}/financial-reports/`)
+    );
+  }
+  if (item.section === "audit") {
+    return pathname === `${root}/audit` || pathname.startsWith(`${root}/audit/`);
+  }
+  void recordParam;
+  return false;
 }
 
 export function isFinancialManagementGroupActive(
   items: FinancialManagementNavItem[],
   pathname: string,
-  sectionParam: string | null,
+  recordParam: string | null,
   basePath: string
 ): boolean {
   return items.some((item) =>
-    isFinancialManagementSubActive(item, pathname, sectionParam, basePath)
+    isFinancialManagementSubActive(item, pathname, recordParam, basePath)
   );
+}
+
+export function isCoordinatorFinanceRecordsSubActive(
+  item: FinanceRecordsNavItem,
+  pathname: string,
+  recordParam: string | null,
+  basePath: string
+): boolean {
+  return isFinanceRecordsSubActive(item, pathname, recordParam, basePath);
+}
+
+export function isCoordinatorFinanceRecordsGroupActive(
+  pathname: string,
+  basePath: string
+): boolean {
+  return isFinanceRecordsGroupActive(pathname, basePath);
 }

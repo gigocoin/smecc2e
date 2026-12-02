@@ -16,7 +16,10 @@ import {
   type ApplicantsManagementNavId,
 } from "@/lib/coordinator-applicants-nav";
 import {
+  buildCoordinatorFinanceRecordsNav,
   buildFinancialManagementNav,
+  isCoordinatorFinanceRecordsGroupActive,
+  isCoordinatorFinanceRecordsSubActive,
   isFinancialManagementGroupActive,
   isFinancialManagementSubActive,
 } from "@/lib/coordinator-financial-nav";
@@ -530,30 +533,37 @@ function FinancialManagementIcon() {
 function FinancialManagementNav({
   basePath,
   pathname,
-  sectionParam,
+  recordParam,
   onNavigate,
 }: {
   basePath: string;
   pathname: string;
-  sectionParam: string | null;
+  recordParam: string | null;
   onNavigate: () => void;
 }) {
   const items = buildFinancialManagementNav(basePath);
+  const recordsItems = buildCoordinatorFinanceRecordsNav(basePath);
+  const recordsGroupActive = isCoordinatorFinanceRecordsGroupActive(
+    pathname,
+    basePath
+  );
   const groupActive = isFinancialManagementGroupActive(
     items,
     pathname,
-    sectionParam,
+    recordParam,
     basePath
   );
   const [open, setOpen] = useState(false);
+  const [recordsOpen, setRecordsOpen] = useState(false);
 
   useEffect(() => {
     setOpen(false);
-  }, [pathname, sectionParam]);
+    setRecordsOpen(false);
+  }, [pathname, recordParam]);
 
   return (
     <SidebarFlyoutSubmenu
-      label="Financial management"
+      label="Financial"
       icon={<FinancialManagementIcon />}
       groupActive={groupActive}
       open={open}
@@ -561,16 +571,52 @@ function FinancialManagementNav({
       onClose={() => setOpen(false)}
     >
       {items.map((item) => {
+        if (item.nestedMenu === "financial_records") {
+          return (
+            <FlyoutNestedSubmenu
+              key={item.id}
+              label={item.label}
+              groupActive={recordsGroupActive}
+              open={recordsOpen}
+              onToggle={() => setRecordsOpen((prev) => !prev)}
+              onClose={() => setRecordsOpen(false)}
+            >
+              {recordsItems.map((recordsItem) => {
+                const active = isCoordinatorFinanceRecordsSubActive(
+                  recordsItem,
+                  pathname,
+                  recordParam,
+                  basePath
+                );
+                return (
+                  <FlyoutSubmenuLink
+                    key={recordsItem.id}
+                    href={recordsItem.href}
+                    active={active}
+                    onNavigate={() => {
+                      setRecordsOpen(false);
+                      setOpen(false);
+                      onNavigate();
+                    }}
+                  >
+                    {recordsItem.label}
+                  </FlyoutSubmenuLink>
+                );
+              })}
+            </FlyoutNestedSubmenu>
+          );
+        }
+
         const active = isFinancialManagementSubActive(
           item,
           pathname,
-          sectionParam,
+          recordParam,
           basePath
         );
         return (
           <FlyoutSubmenuLink
             key={item.id}
-            href={item.href}
+            href={item.href!}
             active={active}
             onNavigate={() => {
               setOpen(false);
@@ -1018,8 +1064,10 @@ export function CoordinatorSidebar({
     isHydrated && pathname.includes("/scholars")
       ? searchParams
       : { get: () => null };
-  const financeSectionParam =
-    isHydrated && pathname.includes("/finance") ? section : null;
+  const financeRecordParam =
+    isHydrated && pathname.includes("/financial-records")
+      ? searchParams.get("record")
+      : null;
   const projectSectionParam =
     isHydrated && pathname.includes("/project") ? section : null;
   const communicationSectionParam =
@@ -1156,7 +1204,7 @@ export function CoordinatorSidebar({
                         <FinancialManagementNav
                           basePath={basePath}
                           pathname={pathname}
-                          sectionParam={financeSectionParam}
+                          recordParam={financeRecordParam}
                           onNavigate={close}
                         />
                         <ProjectManagementNav

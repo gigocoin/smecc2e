@@ -107,7 +107,12 @@ export async function requireCoordinatorOrAdministratorSessionUser(): Promise<Da
 
 export async function requireFinanceCoordinatorSessionUser(): Promise<DashboardUser> {
   const user = await requireSessionUser();
-  if (user.role !== "Finance Coordinator" && user.role !== "Super Admin") {
+  if (
+    user.role !== "Finance Coordinator" &&
+    user.role !== "Super Admin" &&
+    user.role !== "Coordinator" &&
+    user.role !== "Administrator"
+  ) {
     throw new AuthError("Forbidden", 403);
   }
   return user;
