@@ -282,7 +282,7 @@ export async function createPreFinancingReportUploadUrl(options: {
   kind: PreFinancingReportAttachmentKind;
   fileName: string;
   contentType?: string;
-}): Promise<{ uploadUrl: string; fileUrl: string }> {
+}): Promise<{ uploadUrl: string; fileUrl: string; contentType: string }> {
   if (!useR2Storage()) {
     throw new Error(r2StorageConfigurationError());
   }
