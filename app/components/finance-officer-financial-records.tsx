@@ -59,28 +59,67 @@ function toEuroAmount(record: PreFinancingRecord): number {
   return value;
 }
 
-async function readSaveResponse(res: Response): Promise<{
+type SaveResponse = {
   report?: PreFinancingReportRecord;
   error?: string;
-}> {
+  reportId?: string;
+  uploadUrl?: string;
+  fileUrl?: string;
+  contentType?: string;
+};
+
+async function readJsonBody(res: Response): Promise<SaveResponse> {
   const text = await res.text();
-  if (!text) {
-    throw new Error(
-      res.ok
-        ? "Could not save the financial report."
-        : `Upload failed (${res.status}). Please try again.`
-    );
-  }
+  if (!text) return {};
   try {
-    return JSON.parse(text) as {
-      report?: PreFinancingReportRecord;
-      error?: string;
-    };
+    return JSON.parse(text) as SaveResponse;
   } catch {
-    throw new Error(
-      "Upload failed before the report was saved. Please try again."
-    );
+    return {};
   }
+}
+
+async function uploadAttachment(
+  file: File,
+  kind: "financial-report" | "ledger" | "supporting-document",
+  reportId: string | null
+): Promise<{ reportId: string; fileUrl: string }> {
+  let start: Response;
+  try {
+    start = await fetch("/api/pre-financing-reports/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        reportId,
+        kind,
+        fileName: file.name,
+        contentType: file.type || undefined,
+      }),
+    });
+  } catch {
+    throw new Error(`Could not start the upload for ${file.name}.`);
+  }
+  const started = await readJsonBody(start);
+  if (!start.ok || !started.uploadUrl || !started.reportId || !started.fileUrl) {
+    throw new Error(started.error ?? `Could not upload ${file.name}.`);
+  }
+
+  let put: Response;
+  try {
+    put = await fetch(started.uploadUrl, {
+      method: "PUT",
+      headers: {
+        "Content-Type":
+          started.contentType || file.type || "application/octet-stream",
+      },
+      body: file,
+    });
+  } catch {
+    throw new Error(`Could not upload ${file.name}. Please try again.`);
+  }
+  if (!put.ok) {
+    throw new Error(`Could not upload ${file.name}.`);
+  }
+  return { reportId: started.reportId, fileUrl: started.fileUrl };
 }
 
 function toDraft(report: PreFinancingReportRecord): PreFinancingReportDraft {
@@ -335,48 +374,55 @@ export function FinanceOfficerFinancialRecords() {
     }
     setSavingReport(true);
     try {
-      const payload = new FormData();
-      payload.set("tranche", activeView);
-      payload.set("institutionName", report.institutionName);
-      payload.set("financeOfficerName", report.financeOfficerName);
-      payload.set("year", report.year);
-      payload.set("month", report.month);
-      payload.set("financialReportFileName", report.financialReportFileName);
-      payload.set(
-        "financialReportFileDataUrl",
-        report.financialReportFile ? "" : report.financialReportFileDataUrl
-      );
-      payload.set("ledgerFileName", report.ledgerFileName);
-      payload.set(
-        "ledgerFileDataUrl",
-        report.ledgerFile ? "" : report.ledgerFileDataUrl
-      );
-      payload.set(
-        "supportingDocumentFileName",
-        report.supportingDocumentFileName
-      );
-      payload.set(
-        "supportingDocumentFileDataUrl",
-        report.supportingDocumentFile
-          ? ""
-          : report.supportingDocumentFileDataUrl
-      );
-      payload.set(
-        "contributionToScholarship",
-        report.contributionToScholarship
-      );
-      payload.set(
-        "contributionToInstitution",
-        report.contributionToInstitution
-      );
-      payload.set("specialNeeds", report.specialNeeds);
+      let reportId = editingReport?.id ?? null;
+      let financialReportFileDataUrl = report.financialReportFileDataUrl;
+      let ledgerFileDataUrl = report.ledgerFileDataUrl;
+      let supportingDocumentFileDataUrl = report.supportingDocumentFileDataUrl;
       if (report.financialReportFile) {
-        payload.set("financialReportFile", report.financialReportFile);
+        const uploaded = await uploadAttachment(
+          report.financialReportFile,
+          "financial-report",
+          reportId
+        );
+        reportId = uploaded.reportId;
+        financialReportFileDataUrl = uploaded.fileUrl;
       }
-      if (report.ledgerFile) payload.set("ledgerFile", report.ledgerFile);
+      if (report.ledgerFile) {
+        const uploaded = await uploadAttachment(
+          report.ledgerFile,
+          "ledger",
+          reportId
+        );
+        reportId = uploaded.reportId;
+        ledgerFileDataUrl = uploaded.fileUrl;
+      }
       if (report.supportingDocumentFile) {
-        payload.set("supportingDocumentFile", report.supportingDocumentFile);
+        const uploaded = await uploadAttachment(
+          report.supportingDocumentFile,
+          "supporting-document",
+          reportId
+        );
+        reportId = uploaded.reportId;
+        supportingDocumentFileDataUrl = uploaded.fileUrl;
       }
+
+      const payload = {
+        id: editingReport ? undefined : reportId ?? undefined,
+        tranche: activeView,
+        institutionName: report.institutionName,
+        financeOfficerName: report.financeOfficerName,
+        year: report.year,
+        month: report.month,
+        financialReportFileName: report.financialReportFileName,
+        financialReportFileDataUrl,
+        ledgerFileName: report.ledgerFileName,
+        ledgerFileDataUrl,
+        supportingDocumentFileName: report.supportingDocumentFileName,
+        supportingDocumentFileDataUrl,
+        contributionToScholarship: report.contributionToScholarship,
+        contributionToInstitution: report.contributionToInstitution,
+        specialNeeds: report.specialNeeds,
+      };
 
       let res: Response;
       try {
@@ -385,20 +431,22 @@ export function FinanceOfficerFinancialRecords() {
               `/api/pre-financing-reports/${encodeURIComponent(editingReport.id)}`,
               {
                 method: "PATCH",
-                body: payload,
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
               }
             )
           : await fetch("/api/pre-financing-reports", {
               method: "POST",
-              body: payload,
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
             });
       } catch {
         throw new Error(
-          "Upload failed. The connection closed before the report was saved. Please try again."
+          "The report could not be saved. Please try again."
         );
       }
 
-      const data = await readSaveResponse(res);
+      const data = await readJsonBody(res);
       if (!res.ok || !data.report) {
         throw new Error(data.error ?? "Could not save the financial report.");
       }

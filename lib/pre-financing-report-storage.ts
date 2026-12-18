@@ -1,9 +1,11 @@
 import {
   GetObjectCommand,
   ListObjectsV2Command,
+  PutBucketCorsCommand,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomBytes } from "crypto";
 import { access, mkdir, readFile, writeFile } from "fs/promises";
 import path from "path";
@@ -224,6 +226,93 @@ export async function storePreFinancingReportAttachment(options: {
     buffer,
     contentType: mime || mimeFromFileName(options.fileName),
   });
+}
+
+const UPLOAD_ORIGINS = [
+  "https://smecc2e.online",
+  "https://www.smecc2e.online",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+];
+
+let uploadCorsReady: Promise<void> | null = null;
+
+function ensureUploadCors(): Promise<void> {
+  if (!useR2Storage()) return Promise.resolve();
+  if (!uploadCorsReady) {
+    const appOrigin = process.env.NEXT_PUBLIC_APP_URL?.trim();
+    let configuredOrigin = "";
+    if (appOrigin) {
+      try {
+        configuredOrigin = new URL(appOrigin).origin;
+      } catch {
+        configuredOrigin = "";
+      }
+    }
+    const origins = [...new Set([...UPLOAD_ORIGINS, configuredOrigin].filter(Boolean))];
+    uploadCorsReady = getR2Client()
+      .send(
+        new PutBucketCorsCommand({
+          Bucket: bucketName(),
+          CORSConfiguration: {
+            CORSRules: [
+              {
+                AllowedOrigins: origins,
+                AllowedMethods: ["PUT", "GET", "HEAD"],
+                AllowedHeaders: ["*"],
+                ExposeHeaders: ["ETag"],
+                MaxAgeSeconds: 3600,
+              },
+            ],
+          },
+        })
+      )
+      .then(() => undefined)
+      .catch((err: unknown) => {
+        uploadCorsReady = null;
+        throw err;
+      });
+  }
+  return uploadCorsReady;
+}
+
+/** Browser uploads the file straight to R2, so the app server never receives it. */
+export async function createPreFinancingReportUploadUrl(options: {
+  reportId: string;
+  kind: PreFinancingReportAttachmentKind;
+  fileName: string;
+  contentType?: string;
+}): Promise<{ uploadUrl: string; fileUrl: string }> {
+  if (!useR2Storage()) {
+    throw new Error(r2StorageConfigurationError());
+  }
+  try {
+    await ensureUploadCors();
+  } catch (err) {
+    console.error("Could not update R2 upload CORS", err);
+  }
+  const contentType =
+    options.contentType && options.contentType !== "application/octet-stream"
+      ? options.contentType
+      : mimeFromFileName(options.fileName);
+  const key = preFinancingReportObjectKey(
+    options.reportId,
+    storedAttachmentName(options.kind, options.fileName)
+  );
+  const uploadUrl = await getSignedUrl(
+    getR2Client(),
+    new PutObjectCommand({
+      Bucket: bucketName(),
+      Key: key,
+      ContentType: contentType,
+    }),
+    { expiresIn: 60 * 15 }
+  );
+  return {
+    uploadUrl,
+    fileUrl: preFinancingReportFileApiPath(options.reportId, options.kind),
+    contentType,
+  };
 }
 
 async function getR2ObjectBuffer(

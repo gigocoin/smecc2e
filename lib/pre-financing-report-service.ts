@@ -39,6 +39,8 @@ export type CreatePreFinancingReportInput = {
   financialReportFileBytes?: ReportAttachmentBytes;
   ledgerFileBytes?: ReportAttachmentBytes;
   supportingDocumentFileBytes?: ReportAttachmentBytes;
+  /** Set when files were uploaded directly before the report row is created. */
+  id?: string;
   /** Dashboard publicId (USR-…) of the submitting officer */
   financeOfficerPublicId: string;
 };
@@ -417,6 +419,15 @@ export async function readPreFinancingReportBody(
   };
 }
 
+function reportIdFromInput(id: string | undefined): string {
+  const value = id?.trim() ?? "";
+  if (!value) return createPreFinancingReportId();
+  if (!/^c[a-f0-9]{24}$/.test(value)) {
+    throw new Error("Invalid report id.");
+  }
+  return value;
+}
+
 export async function createPreFinancingReport(
   input: CreatePreFinancingReportInput
 ): Promise<PreFinancingReportRecord> {
@@ -427,7 +438,7 @@ export async function createPreFinancingReport(
     input.financeOfficerPublicId
   );
   const data = buildReportData(input);
-  const reportId = createPreFinancingReportId();
+  const reportId = reportIdFromInput(input.id);
   const [financialReportFileDataUrl, ledgerFileDataUrl, supportingDocumentFileDataUrl] =
     await Promise.all([
       storePreFinancingReportAttachment({
