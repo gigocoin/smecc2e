@@ -12,7 +12,7 @@ import {
   createPreFinancingReport,
   listPreFinancingReports,
   parseFinanceRecordsViewParam,
-  type CreatePreFinancingReportInput,
+  readPreFinancingReportBody,
 } from "@/lib/pre-financing-report-service";
 
 export async function GET(request: Request) {
@@ -50,13 +50,12 @@ export async function GET(request: Request) {
   }
 }
 
+export const maxDuration = 300;
+
 export async function POST(request: Request) {
   try {
     const sessionUser = await requireFinanceOfficerSessionUser();
-    const body = (await request.json()) as Omit<
-      CreatePreFinancingReportInput,
-      "financeOfficerPublicId"
-    >;
+    const body = await readPreFinancingReportBody(request);
     const report = await createPreFinancingReport({
       ...body,
       financeOfficerPublicId: sessionUser.id,

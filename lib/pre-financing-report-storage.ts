@@ -152,13 +152,61 @@ export function preFinancingReportFileApiPath(
   return `/api/pre-financing-reports/${encodeURIComponent(reportId)}/files/${encodeURIComponent(kind)}`;
 }
 
+async function writeAttachmentBuffer(options: {
+  reportId: string;
+  kind: PreFinancingReportAttachmentKind;
+  fileName: string;
+  buffer: Buffer;
+  contentType: string;
+}): Promise<string> {
+  if (isProductionWithoutR2Storage()) {
+    throw new Error(r2StorageConfigurationError());
+  }
+
+  const storedName = storedAttachmentName(options.kind, options.fileName);
+  const contentType =
+    options.contentType && options.contentType !== "application/octet-stream"
+      ? options.contentType
+      : mimeFromFileName(options.fileName);
+
+  if (useR2Storage()) {
+    const key = preFinancingReportObjectKey(options.reportId, storedName);
+    await getR2Client().send(
+      new PutObjectCommand({
+        Bucket: bucketName(),
+        Key: key,
+        Body: options.buffer,
+        ContentType: contentType,
+      })
+    );
+    return preFinancingReportFileApiPath(options.reportId, options.kind);
+  }
+
+  const dir = localReportsDir(options.reportId);
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, storedName), options.buffer);
+  return preFinancingReportFileApiPath(options.reportId, options.kind);
+}
+
 /** Persist attachment to Cloudflare R2 (or local uploads when R2 is unset). */
 export async function storePreFinancingReportAttachment(options: {
   reportId: string;
   kind: PreFinancingReportAttachmentKind;
   fileName: string;
   dataUrl: string;
+  body?: Buffer;
+  contentType?: string;
 }): Promise<string> {
+  if (options.body) {
+    return writeAttachmentBuffer({
+      reportId: options.reportId,
+      kind: options.kind,
+      fileName: options.fileName,
+      buffer: options.body,
+      contentType: options.contentType || mimeFromFileName(options.fileName),
+    });
+  }
+
   const value = options.dataUrl.trim();
   if (!value) throw new Error("Missing attachment data.");
   if (isStoredAttachmentRef(value)) {
@@ -168,31 +216,14 @@ export async function storePreFinancingReportAttachment(options: {
     throw new Error("Invalid file data.");
   }
 
-  if (isProductionWithoutR2Storage()) {
-    throw new Error(r2StorageConfigurationError());
-  }
-
   const { mime, buffer } = parseDataUrl(value);
-  const storedName = storedAttachmentName(options.kind, options.fileName);
-  const contentType = mime || mimeFromFileName(options.fileName);
-
-  if (useR2Storage()) {
-    const key = preFinancingReportObjectKey(options.reportId, storedName);
-    await getR2Client().send(
-      new PutObjectCommand({
-        Bucket: bucketName(),
-        Key: key,
-        Body: buffer,
-        ContentType: contentType,
-      })
-    );
-    return preFinancingReportFileApiPath(options.reportId, options.kind);
-  }
-
-  const dir = localReportsDir(options.reportId);
-  await mkdir(dir, { recursive: true });
-  await writeFile(path.join(dir, storedName), buffer);
-  return preFinancingReportFileApiPath(options.reportId, options.kind);
+  return writeAttachmentBuffer({
+    reportId: options.reportId,
+    kind: options.kind,
+    fileName: options.fileName,
+    buffer,
+    contentType: mime || mimeFromFileName(options.fileName),
+  });
 }
 
 async function getR2ObjectBuffer(

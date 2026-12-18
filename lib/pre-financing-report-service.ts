@@ -16,6 +16,11 @@ import {
   storePreFinancingReportAttachment,
 } from "./pre-financing-report-storage";
 
+export type ReportAttachmentBytes = {
+  buffer: Buffer;
+  mime: string;
+};
+
 export type CreatePreFinancingReportInput = {
   tranche: FinanceRecordsView;
   institutionName: string;
@@ -31,6 +36,9 @@ export type CreatePreFinancingReportInput = {
   contributionToScholarship: string;
   contributionToInstitution: string;
   specialNeeds: string;
+  financialReportFileBytes?: ReportAttachmentBytes;
+  ledgerFileBytes?: ReportAttachmentBytes;
+  supportingDocumentFileBytes?: ReportAttachmentBytes;
   /** Dashboard publicId (USR-…) of the submitting officer */
   financeOfficerPublicId: string;
 };
@@ -109,15 +117,21 @@ function requireAttachment(
   fileName: string,
   dataUrl: string,
   label: string,
-  kind: "excel" | "pdf"
-): { fileName: string; dataUrl: string } {
+  kind: "excel" | "pdf",
+  bytes?: ReportAttachmentBytes
+): { fileName: string; dataUrl: string; bytes?: ReportAttachmentBytes } {
   const name = fileName.trim();
   const data = dataUrl.trim();
   const kindLabel = kind === "excel" ? "Excel file" : "PDF";
-  if (!name || !data) {
+  const hasBytes = Boolean(bytes && bytes.buffer.length > 0);
+  if (!name || (!data && !hasBytes)) {
     throw new Error(`Upload a ${label} ${kindLabel}.`);
   }
-  if (!data.startsWith("data:") && !isStoredAttachmentRef(data)) {
+  if (
+    !hasBytes &&
+    !data.startsWith("data:") &&
+    !isStoredAttachmentRef(data)
+  ) {
     throw new Error(`${label} file data is invalid.`);
   }
   if (kind === "excel" && !isExcelFileName(name)) {
@@ -126,7 +140,7 @@ function requireAttachment(
   if (kind === "pdf" && !isPdfFileName(name)) {
     throw new Error(`${label} must be a PDF file.`);
   }
-  return { fileName: name, dataUrl: data };
+  return { fileName: name, dataUrl: data, bytes: hasBytes ? bytes : undefined };
 }
 
 type ReportRow = {
@@ -225,24 +239,30 @@ function buildReportData(input: {
   contributionToScholarship: string;
   contributionToInstitution: string;
   specialNeeds: string;
+  financialReportFileBytes?: ReportAttachmentBytes;
+  ledgerFileBytes?: ReportAttachmentBytes;
+  supportingDocumentFileBytes?: ReportAttachmentBytes;
 }) {
   const financial = requireAttachment(
     input.financialReportFileName,
     input.financialReportFileDataUrl,
     "Financial report",
-    "excel"
+    "excel",
+    input.financialReportFileBytes
   );
   const ledger = requireAttachment(
     input.ledgerFileName,
     input.ledgerFileDataUrl,
     "Ledger",
-    "excel"
+    "excel",
+    input.ledgerFileBytes
   );
   const supporting = requireAttachment(
     input.supportingDocumentFileName,
     input.supportingDocumentFileDataUrl,
     "Supporting document",
-    "pdf"
+    "pdf",
+    input.supportingDocumentFileBytes
   );
   const institutionName = input.institutionName.trim();
   const financeOfficerName = input.financeOfficerName.trim();
@@ -318,6 +338,83 @@ export async function listPreFinancingReports(options?: {
   return rows.map(mapReport);
 }
 
+export type PreFinancingReportWriteBody = Omit<
+  CreatePreFinancingReportInput,
+  "financeOfficerPublicId"
+>;
+
+function formText(form: FormData, key: string): string {
+  const value = form.get(key);
+  return typeof value === "string" ? value : "";
+}
+
+function uploadedFile(form: FormData, key: string): File | null {
+  const value = form.get(key);
+  if (!(value instanceof File) || value.size < 1) return null;
+  return value;
+}
+
+async function fileToBytes(
+  file: File | null
+): Promise<ReportAttachmentBytes | undefined> {
+  if (!file) return undefined;
+  return {
+    buffer: Buffer.from(await file.arrayBuffer()),
+    mime: file.type || "application/octet-stream",
+  };
+}
+
+/** JSON for small payloads, or multipart so attachments are not size-capped. */
+export async function readPreFinancingReportBody(
+  request: Request
+): Promise<PreFinancingReportWriteBody> {
+  const contentType = request.headers.get("content-type") ?? "";
+  if (!contentType.includes("multipart/form-data")) {
+    return (await request.json()) as PreFinancingReportWriteBody;
+  }
+
+  const form = await request.formData();
+  const financialFile = uploadedFile(form, "financialReportFile");
+  const ledgerFile = uploadedFile(form, "ledgerFile");
+  const supportingFile = uploadedFile(form, "supportingDocumentFile");
+  const [
+    financialReportFileBytes,
+    ledgerFileBytes,
+    supportingDocumentFileBytes,
+  ] = await Promise.all([
+    fileToBytes(financialFile),
+    fileToBytes(ledgerFile),
+    fileToBytes(supportingFile),
+  ]);
+
+  return {
+    tranche: formText(form, "tranche") as FinanceRecordsView,
+    institutionName: formText(form, "institutionName"),
+    financeOfficerName: formText(form, "financeOfficerName"),
+    year: formText(form, "year"),
+    month: formText(form, "month"),
+    financialReportFileName:
+      formText(form, "financialReportFileName") || financialFile?.name || "",
+    financialReportFileDataUrl: formText(form, "financialReportFileDataUrl"),
+    ledgerFileName: formText(form, "ledgerFileName") || ledgerFile?.name || "",
+    ledgerFileDataUrl: formText(form, "ledgerFileDataUrl"),
+    supportingDocumentFileName:
+      formText(form, "supportingDocumentFileName") ||
+      supportingFile?.name ||
+      "",
+    supportingDocumentFileDataUrl: formText(
+      form,
+      "supportingDocumentFileDataUrl"
+    ),
+    contributionToScholarship: formText(form, "contributionToScholarship"),
+    contributionToInstitution: formText(form, "contributionToInstitution"),
+    specialNeeds: formText(form, "specialNeeds"),
+    financialReportFileBytes,
+    ledgerFileBytes,
+    supportingDocumentFileBytes,
+  };
+}
+
 export async function createPreFinancingReport(
   input: CreatePreFinancingReportInput
 ): Promise<PreFinancingReportRecord> {
@@ -336,18 +433,24 @@ export async function createPreFinancingReport(
         kind: "financial-report",
         fileName: data.financialReportFileName,
         dataUrl: data.financialReportFileDataUrl,
+        body: input.financialReportFileBytes?.buffer,
+        contentType: input.financialReportFileBytes?.mime,
       }),
       storePreFinancingReportAttachment({
         reportId,
         kind: "ledger",
         fileName: data.ledgerFileName,
         dataUrl: data.ledgerFileDataUrl,
+        body: input.ledgerFileBytes?.buffer,
+        contentType: input.ledgerFileBytes?.mime,
       }),
       storePreFinancingReportAttachment({
         reportId,
         kind: "supporting-document",
         fileName: data.supportingDocumentFileName,
         dataUrl: data.supportingDocumentFileDataUrl,
+        body: input.supportingDocumentFileBytes?.buffer,
+        contentType: input.supportingDocumentFileBytes?.mime,
       }),
     ]);
 
@@ -392,18 +495,24 @@ export async function updatePreFinancingReport(
         kind: "financial-report",
         fileName: data.financialReportFileName,
         dataUrl: data.financialReportFileDataUrl,
+        body: input.financialReportFileBytes?.buffer,
+        contentType: input.financialReportFileBytes?.mime,
       }),
       storePreFinancingReportAttachment({
         reportId: id,
         kind: "ledger",
         fileName: data.ledgerFileName,
         dataUrl: data.ledgerFileDataUrl,
+        body: input.ledgerFileBytes?.buffer,
+        contentType: input.ledgerFileBytes?.mime,
       }),
       storePreFinancingReportAttachment({
         reportId: id,
         kind: "supporting-document",
         fileName: data.supportingDocumentFileName,
         dataUrl: data.supportingDocumentFileDataUrl,
+        body: input.supportingDocumentFileBytes?.buffer,
+        contentType: input.supportingDocumentFileBytes?.mime,
       }),
     ]);
 

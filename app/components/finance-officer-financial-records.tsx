@@ -297,36 +297,60 @@ export function FinanceOfficerFinancialRecords() {
     }
     setSavingReport(true);
     try {
-      const payload = {
-        tranche: activeView,
-        institutionName: report.institutionName,
-        financeOfficerName: report.financeOfficerName,
-        year: report.year,
-        month: report.month,
-        financialReportFileName: report.financialReportFileName,
-        financialReportFileDataUrl: report.financialReportFileDataUrl,
-        ledgerFileName: report.ledgerFileName,
-        ledgerFileDataUrl: report.ledgerFileDataUrl,
-        supportingDocumentFileName: report.supportingDocumentFileName,
-        supportingDocumentFileDataUrl: report.supportingDocumentFileDataUrl,
-        contributionToScholarship: report.contributionToScholarship,
-        contributionToInstitution: report.contributionToInstitution,
-        specialNeeds: report.specialNeeds,
-      };
+      const payload = new FormData();
+      payload.set("tranche", activeView);
+      payload.set("institutionName", report.institutionName);
+      payload.set("financeOfficerName", report.financeOfficerName);
+      payload.set("year", report.year);
+      payload.set("month", report.month);
+      payload.set("financialReportFileName", report.financialReportFileName);
+      payload.set(
+        "financialReportFileDataUrl",
+        report.financialReportFile ? "" : report.financialReportFileDataUrl
+      );
+      payload.set("ledgerFileName", report.ledgerFileName);
+      payload.set(
+        "ledgerFileDataUrl",
+        report.ledgerFile ? "" : report.ledgerFileDataUrl
+      );
+      payload.set(
+        "supportingDocumentFileName",
+        report.supportingDocumentFileName
+      );
+      payload.set(
+        "supportingDocumentFileDataUrl",
+        report.supportingDocumentFile
+          ? ""
+          : report.supportingDocumentFileDataUrl
+      );
+      payload.set(
+        "contributionToScholarship",
+        report.contributionToScholarship
+      );
+      payload.set(
+        "contributionToInstitution",
+        report.contributionToInstitution
+      );
+      payload.set("specialNeeds", report.specialNeeds);
+      if (report.financialReportFile) {
+        payload.set("financialReportFile", report.financialReportFile);
+      }
+      if (report.ledgerFile) payload.set("ledgerFile", report.ledgerFile);
+      if (report.supportingDocumentFile) {
+        payload.set("supportingDocumentFile", report.supportingDocumentFile);
+      }
 
       const res = editingReport
         ? await fetch(
             `/api/pre-financing-reports/${encodeURIComponent(editingReport.id)}`,
             {
               method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
+              body: payload,
             }
           )
         : await fetch("/api/pre-financing-reports", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(payload),
+            body: payload,
           });
 
       const data = (await res.json()) as {

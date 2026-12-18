@@ -36,10 +36,13 @@ export type PreFinancingReportDraft = {
   month: string;
   financialReportFileName: string;
   financialReportFileDataUrl: string;
+  financialReportFile?: File | null;
   ledgerFileName: string;
   ledgerFileDataUrl: string;
+  ledgerFile?: File | null;
   supportingDocumentFileName: string;
   supportingDocumentFileDataUrl: string;
+  supportingDocumentFile?: File | null;
   contributionToScholarship: string;
   contributionToInstitution: string;
   specialNeeds: string;
@@ -53,10 +56,13 @@ type ReportFormState = {
   month: string;
   financialReportFileName: string;
   financialReportFileDataUrl: string;
+  financialReportFile: File | null;
   ledgerFileName: string;
   ledgerFileDataUrl: string;
+  ledgerFile: File | null;
   supportingDocumentFileName: string;
   supportingDocumentFileDataUrl: string;
+  supportingDocumentFile: File | null;
   contributionToScholarship: string;
   contributionToInstitution: string;
   specialNeeds: string;
@@ -124,10 +130,13 @@ function emptyForm(profile: SessionProfile | null): ReportFormState {
     month: String(now.getMonth() + 1).padStart(2, "0"),
     financialReportFileName: "",
     financialReportFileDataUrl: "",
+    financialReportFile: null,
     ledgerFileName: "",
     ledgerFileDataUrl: "",
+    ledgerFile: null,
     supportingDocumentFileName: "",
     supportingDocumentFileDataUrl: "",
+    supportingDocumentFile: null,
     contributionToScholarship: "",
     contributionToInstitution: "",
     specialNeeds: "",
@@ -142,26 +151,17 @@ function formFromReport(report: PreFinancingReportDraft): ReportFormState {
     month: report.month,
     financialReportFileName: report.financialReportFileName,
     financialReportFileDataUrl: report.financialReportFileDataUrl,
+    financialReportFile: null,
     ledgerFileName: report.ledgerFileName,
     ledgerFileDataUrl: report.ledgerFileDataUrl,
+    ledgerFile: null,
     supportingDocumentFileName: report.supportingDocumentFileName,
     supportingDocumentFileDataUrl: report.supportingDocumentFileDataUrl,
+    supportingDocumentFile: null,
     contributionToScholarship: report.contributionToScholarship,
     contributionToInstitution: report.contributionToInstitution,
     specialNeeds: report.specialNeeds,
   };
-}
-
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") resolve(reader.result);
-      else reject(new Error("Could not read file."));
-    };
-    reader.onerror = () => reject(new Error("Could not read file."));
-    reader.readAsDataURL(file);
-  });
 }
 
 function SectionHeading({ children }: { children: ReactNode }) {
@@ -222,7 +222,6 @@ function FileUploadField({
   hint,
   validate,
   invalidMessage,
-  readErrorMessage,
   onSelect,
 }: {
   id: string;
@@ -233,12 +232,7 @@ function FileUploadField({
   hint: string;
   validate: (file: File) => boolean;
   invalidMessage: string;
-  readErrorMessage: string;
-  onSelect: (
-    fileName: string,
-    dataUrl: string,
-    error: string | null
-  ) => void | Promise<void>;
+  onSelect: (file: File | null, error: string | null) => void;
 }) {
   return (
     <div>
@@ -255,23 +249,15 @@ function FileUploadField({
           const input = event.target;
           const file = input.files?.[0] ?? null;
           if (!file) {
-            void onSelect("", "", null);
+            onSelect(null, null);
             return;
           }
           if (!validate(file)) {
             input.value = "";
-            void onSelect("", "", invalidMessage);
+            onSelect(null, invalidMessage);
             return;
           }
-          void (async () => {
-            try {
-              const dataUrl = await readFileAsDataUrl(file);
-              await onSelect(file.name, dataUrl, null);
-            } catch {
-              input.value = "";
-              await onSelect("", "", readErrorMessage);
-            }
-          })();
+          onSelect(file, null);
         }}
       />
       {fileName ? (
@@ -342,7 +328,10 @@ export function FinanceOfficerPreFinancingReportModal({
       setFormError("Select a report month.");
       return;
     }
-    if (!form.financialReportFileName || !form.financialReportFileDataUrl) {
+    if (
+      !form.financialReportFile &&
+      !form.financialReportFileDataUrl.trim()
+    ) {
       setFormError("Upload a financial report Excel file.");
       return;
     }
@@ -350,7 +339,7 @@ export function FinanceOfficerPreFinancingReportModal({
       setFormError("Financial report must be an Excel file (.xls, .xlsx).");
       return;
     }
-    if (!form.ledgerFileName || !form.ledgerFileDataUrl) {
+    if (!form.ledgerFile && !form.ledgerFileDataUrl.trim()) {
       setFormError("Upload a ledger Excel file.");
       return;
     }
@@ -359,8 +348,8 @@ export function FinanceOfficerPreFinancingReportModal({
       return;
     }
     if (
-      !form.supportingDocumentFileName ||
-      !form.supportingDocumentFileDataUrl
+      !form.supportingDocumentFile &&
+      !form.supportingDocumentFileDataUrl.trim()
     ) {
       setFormError("Upload a supporting document PDF.");
       return;
@@ -391,11 +380,18 @@ export function FinanceOfficerPreFinancingReportModal({
         year,
         month,
         financialReportFileName: form.financialReportFileName,
-        financialReportFileDataUrl: form.financialReportFileDataUrl,
+        financialReportFileDataUrl: form.financialReportFile
+          ? ""
+          : form.financialReportFileDataUrl,
+        financialReportFile: form.financialReportFile,
         ledgerFileName: form.ledgerFileName,
-        ledgerFileDataUrl: form.ledgerFileDataUrl,
+        ledgerFileDataUrl: form.ledgerFile ? "" : form.ledgerFileDataUrl,
+        ledgerFile: form.ledgerFile,
         supportingDocumentFileName: form.supportingDocumentFileName,
-        supportingDocumentFileDataUrl: form.supportingDocumentFileDataUrl,
+        supportingDocumentFileDataUrl: form.supportingDocumentFile
+          ? ""
+          : form.supportingDocumentFileDataUrl,
+        supportingDocumentFile: form.supportingDocumentFile,
         contributionToScholarship: scholarship,
         contributionToInstitution: institution,
         specialNeeds,
@@ -541,16 +537,20 @@ export function FinanceOfficerPreFinancingReportModal({
                 fileName={form.financialReportFileName}
                 disabled={saving}
                 accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                hint="Excel only (.xls, .xlsx)"
+                hint="Excel only (.xls, .xlsx). Any file size."
                 validate={isExcelFile}
                 invalidMessage="Only Excel files (.xls, .xlsx) are allowed."
-                readErrorMessage="Could not read the selected Excel file."
-                onSelect={(fileName, dataUrl, error) => {
+                onSelect={(file, error) => {
+                  if (!file) {
+                    if (error) setFormError(error);
+                    return;
+                  }
+                  setFormError(null);
                   update({
-                    financialReportFileName: fileName,
-                    financialReportFileDataUrl: dataUrl,
+                    financialReportFile: file,
+                    financialReportFileName: file.name,
+                    financialReportFileDataUrl: "",
                   });
-                  if (error) setFormError(error);
                 }}
               />
               <FileUploadField
@@ -559,16 +559,20 @@ export function FinanceOfficerPreFinancingReportModal({
                 fileName={form.ledgerFileName}
                 disabled={saving}
                 accept=".xls,.xlsx,.xlsm,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                hint="Excel only (.xls, .xlsx)"
+                hint="Excel only (.xls, .xlsx). Any file size."
                 validate={isExcelFile}
                 invalidMessage="Only Excel files (.xls, .xlsx) are allowed."
-                readErrorMessage="Could not read the selected Excel file."
-                onSelect={(fileName, dataUrl, error) => {
+                onSelect={(file, error) => {
+                  if (!file) {
+                    if (error) setFormError(error);
+                    return;
+                  }
+                  setFormError(null);
                   update({
-                    ledgerFileName: fileName,
-                    ledgerFileDataUrl: dataUrl,
+                    ledgerFile: file,
+                    ledgerFileName: file.name,
+                    ledgerFileDataUrl: "",
                   });
-                  if (error) setFormError(error);
                 }}
               />
               <FileUploadField
@@ -577,16 +581,20 @@ export function FinanceOfficerPreFinancingReportModal({
                 fileName={form.supportingDocumentFileName}
                 disabled={saving}
                 accept="application/pdf,.pdf"
-                hint="PDF only"
+                hint="PDF only. Any file size."
                 validate={isPdfFile}
                 invalidMessage="Only PDF files are allowed."
-                readErrorMessage="Could not read the selected PDF."
-                onSelect={(fileName, dataUrl, error) => {
+                onSelect={(file, error) => {
+                  if (!file) {
+                    if (error) setFormError(error);
+                    return;
+                  }
+                  setFormError(null);
                   update({
-                    supportingDocumentFileName: fileName,
-                    supportingDocumentFileDataUrl: dataUrl,
+                    supportingDocumentFile: file,
+                    supportingDocumentFileName: file.name,
+                    supportingDocumentFileDataUrl: "",
                   });
-                  if (error) setFormError(error);
                 }}
               />
             </div>

@@ -10,8 +10,8 @@ import {
 } from "@/lib/prisma-errors";
 import {
   deletePreFinancingReport,
+  readPreFinancingReportBody,
   updatePreFinancingReport,
-  type UpdatePreFinancingReportInput,
 } from "@/lib/pre-financing-report-service";
 
 type RouteContext = {
@@ -25,11 +25,15 @@ function actorFlags(role: string) {
   };
 }
 
+export const maxDuration = 300;
+
 export async function PATCH(request: Request, context: RouteContext) {
   try {
     const sessionUser = await requireFinanceOfficerSessionUser();
     const { id } = await context.params;
-    const body = (await request.json()) as UpdatePreFinancingReportInput;
+    const { tranche: _tranche, ...body } = await readPreFinancingReportBody(
+      request
+    );
     const report = await updatePreFinancingReport(id, body, {
       actorPublicId: sessionUser.id,
       ...actorFlags(sessionUser.role),
