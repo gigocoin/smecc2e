@@ -59,6 +59,30 @@ function toEuroAmount(record: PreFinancingRecord): number {
   return value;
 }
 
+async function readSaveResponse(res: Response): Promise<{
+  report?: PreFinancingReportRecord;
+  error?: string;
+}> {
+  const text = await res.text();
+  if (!text) {
+    throw new Error(
+      res.ok
+        ? "Could not save the financial report."
+        : `Upload failed (${res.status}). Please try again.`
+    );
+  }
+  try {
+    return JSON.parse(text) as {
+      report?: PreFinancingReportRecord;
+      error?: string;
+    };
+  } catch {
+    throw new Error(
+      "Upload failed before the report was saved. Please try again."
+    );
+  }
+}
+
 function toDraft(report: PreFinancingReportRecord): PreFinancingReportDraft {
   return {
     id: report.id,
@@ -145,6 +169,20 @@ export function FinanceOfficerFinancialRecords() {
   const [previewAttachment, setPreviewAttachment] =
     useState<FinancePreviewAttachment | null>(null);
   const tableBusy = savingReport || deleting;
+  const modalProfile = useMemo(
+    () =>
+      sessionProfile
+        ? {
+            name: sessionProfile.name,
+            institution: sessionProfile.institution,
+          }
+        : null,
+    [sessionProfile]
+  );
+  const initialReport = useMemo(
+    () => (editingReport ? toDraft(editingReport) : null),
+    [editingReport]
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -340,25 +378,29 @@ export function FinanceOfficerFinancialRecords() {
         payload.set("supportingDocumentFile", report.supportingDocumentFile);
       }
 
-      const res = editingReport
-        ? await fetch(
-            `/api/pre-financing-reports/${encodeURIComponent(editingReport.id)}`,
-            {
-              method: "PATCH",
+      let res: Response;
+      try {
+        res = editingReport
+          ? await fetch(
+              `/api/pre-financing-reports/${encodeURIComponent(editingReport.id)}`,
+              {
+                method: "PATCH",
+                body: payload,
+              }
+            )
+          : await fetch("/api/pre-financing-reports", {
+              method: "POST",
               body: payload,
-            }
-          )
-        : await fetch("/api/pre-financing-reports", {
-            method: "POST",
-            body: payload,
-          });
+            });
+      } catch {
+        throw new Error(
+          "Upload failed. The connection closed before the report was saved. Please try again."
+        );
+      }
 
-      const data = (await res.json()) as {
-        report?: PreFinancingReportRecord;
-        error?: string;
-      };
+      const data = await readSaveResponse(res);
       if (!res.ok || !data.report) {
-        throw new Error(data.error ?? "Could not save pre-financing report.");
+        throw new Error(data.error ?? "Could not save the financial report.");
       }
 
       const updated = editingReport
@@ -685,15 +727,8 @@ export function FinanceOfficerFinancialRecords() {
         open={reportOpen}
         tranche={activeView}
         trancheLabel={pageTitle}
-        sessionProfile={
-          sessionProfile
-            ? {
-                name: sessionProfile.name,
-                institution: sessionProfile.institution,
-              }
-            : null
-        }
-        initialReport={editingReport ? toDraft(editingReport) : null}
+        sessionProfile={modalProfile}
+        initialReport={initialReport}
         saving={savingReport}
         onClose={closeReportModal}
         onSave={handleSaveReport}

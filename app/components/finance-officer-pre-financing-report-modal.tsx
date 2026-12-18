@@ -285,6 +285,10 @@ export function FinanceOfficerPreFinancingReportModal({
   const [formError, setFormError] = useState<string | null>(null);
   const years = useMemo(() => yearOptions(), []);
   const isEditing = initialReport != null;
+  const openReportKey = initialReport?.id ?? "";
+  const profileKey = sessionProfile
+    ? `${sessionProfile.name}\0${sessionProfile.institution}`
+    : "";
 
   useEffect(() => {
     if (!open) return;
@@ -292,7 +296,10 @@ export function FinanceOfficerPreFinancingReportModal({
       initialReport ? formFromReport(initialReport) : emptyForm(sessionProfile)
     );
     setFormError(null);
-  }, [open, sessionProfile, initialReport]);
+    // Reset only when the dialog opens or the edited report changes.
+    // Parent re-renders during save must not wipe the form or the error.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, openReportKey, profileKey]);
 
   if (!open) return null;
 
@@ -433,6 +440,7 @@ export function FinanceOfficerPreFinancingReportModal({
         </div>
 
         <form
+          id="pre-financing-report-form"
           onSubmit={handleSubmit}
           className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5"
         >
@@ -631,6 +639,8 @@ export function FinanceOfficerPreFinancingReportModal({
             </div>
           </section>
 
+        </form>
+        <div className="shrink-0 space-y-3 border-t border-slate-200 px-5 py-4">
           {formError ? (
             <p
               className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-800"
@@ -639,8 +649,7 @@ export function FinanceOfficerPreFinancingReportModal({
               {formError}
             </p>
           ) : null}
-
-          <div className="flex justify-end gap-2 border-t border-slate-200 pt-4">
+          <div className="flex justify-end gap-2">
             <button
               type="button"
               onClick={onClose}
@@ -651,17 +660,18 @@ export function FinanceOfficerPreFinancingReportModal({
             </button>
             <button
               type="submit"
+              form="pre-financing-report-form"
               disabled={saving}
               className="rounded-lg bg-[#062763] px-4 py-2 text-sm font-semibold text-white transition hover:bg-[#062763]/90 disabled:opacity-50"
             >
               {saving
-                ? "Saving…"
+                ? "Uploading…"
                 : isEditing
                   ? "Save changes"
                   : "Submit report"}
             </button>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );

@@ -350,7 +350,8 @@ function formText(form: FormData, key: string): string {
 
 function uploadedFile(form: FormData, key: string): File | null {
   const value = form.get(key);
-  if (!(value instanceof File) || value.size < 1) return null;
+  if (!value || typeof value === "string") return null;
+  if (typeof value.arrayBuffer !== "function" || value.size < 1) return null;
   return value;
 }
 
@@ -373,19 +374,20 @@ export async function readPreFinancingReportBody(
     return (await request.json()) as PreFinancingReportWriteBody;
   }
 
-  const form = await request.formData();
+  let form: FormData;
+  try {
+    form = await request.formData();
+  } catch {
+    throw new Error(
+      "Could not read the uploaded files. Please try again."
+    );
+  }
   const financialFile = uploadedFile(form, "financialReportFile");
   const ledgerFile = uploadedFile(form, "ledgerFile");
   const supportingFile = uploadedFile(form, "supportingDocumentFile");
-  const [
-    financialReportFileBytes,
-    ledgerFileBytes,
-    supportingDocumentFileBytes,
-  ] = await Promise.all([
-    fileToBytes(financialFile),
-    fileToBytes(ledgerFile),
-    fileToBytes(supportingFile),
-  ]);
+  const financialReportFileBytes = await fileToBytes(financialFile);
+  const ledgerFileBytes = await fileToBytes(ledgerFile);
+  const supportingDocumentFileBytes = await fileToBytes(supportingFile);
 
   return {
     tranche: formText(form, "tranche") as FinanceRecordsView,
